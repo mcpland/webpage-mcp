@@ -9,12 +9,12 @@
   "components": [
     {
       "name": "@emnapi/runtime",
-      "version": "1.11.2",
-      "resolved": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.2.tgz",
-      "integrity": "sha512-kyOl3X0DuTiT1h2ft8r2fYO8JYtU9a9Xis/zBSiGArNaagCOWx90N1k2wxp18czFDH+OgcWGb5ZP/XMt3dcyPA==",
+      "version": "1.11.3",
+      "resolved": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz",
+      "integrity": "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "e8920a8f099e916904306999cd8db8dc56a4b6f8ae0e48e66a4c7c30056b0b6f",
+      "packageJsonSha256": "751db16171cb4d111905122be8a4c0dc2b5c82e6ba2a590ca24fbc6cca048f93",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -99,12 +99,12 @@
     },
     {
       "name": "@hono/node-server",
-      "version": "2.0.10",
-      "resolved": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.0.10.tgz",
-      "integrity": "sha512-ZcnNVhKTmyDJeg0UlnZjvM73JBsTAuhrH/J4fjwGOw59PwOW51r4J+p6CsKZWXdKSme4MFqU62CZMOsdDrU4CA==",
+      "version": "2.1.11",
+      "resolved": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.11.tgz",
+      "integrity": "sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "c864dc402e9c5fffd9656afb37bb0dc244bdc0d0a019c6a885772e08035d3b92",
+      "packageJsonSha256": "c48ce379bffa4bdf3f9eb3c9cfd45b7be14e61370045f8a9f9d83207c8fe275e",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -153,12 +153,12 @@
     },
     {
       "name": "@img/sharp-darwin-arm64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.3.tgz",
-      "integrity": "sha512-RMnFX7YQsMoh7lWfcM4NEHHymBX/rLuKNPVM84XE9ONPcaSCDgE7CHIHpSgPcO2xcRthgBy1HfNO319mwhIAkg==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.5.tgz",
+      "integrity": "sha512-QRUlFQ0WxvdWyqqG/WtI3iupfD5rBzmCHXSdPsY91sAtVtTo7Q4cb6zOccZ3gqEqkr0f1As1ehLqmEpDsRf+lg==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "cae55988f6f1003769c6113bab86aeaca666c12ea6c1f2215df45fbb12c3dc13",
+      "packageJsonSha256": "157996706c751e9a3608f35811f156238fa4ad1f367abfd4facec30883747f5e",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -177,12 +177,12 @@
     },
     {
       "name": "@img/sharp-darwin-x64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.3.tgz",
-      "integrity": "sha512-Xo+5uFBtLN0BKqieTxiFzFPQAUlBbbH5iBKyRX/z1JrbnYsHTfKJnUfL8+p2TPXr1pXqao4eeL4Rl144uDpK9w==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.5.tgz",
+      "integrity": "sha512-+BR255RhDlpygUpOc/Jdt1nT6DQ3XG/ERo5wbcdOf5Q320dKtPCKPLR1LJs9VGXRaMa8l1uUa0tkCNOXiAxZUw==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "dba677a36871a52a71558e38b8d8d3b4cdfe480fe9afd6236ea803b4c78a69f5",
+      "packageJsonSha256": "82e73daa8c2d7d9ec581313a939487d6f16ddb7857e1e6beb903ff5f04524c82",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -201,12 +201,12 @@
     },
     {
       "name": "@img/sharp-freebsd-wasm32",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-freebsd-wasm32/-/sharp-freebsd-wasm32-0.35.3.tgz",
-      "integrity": "sha512-lUxcqWIj2wMQ9BrwNjngcr1gWUr5xgaGThBRqPPalIC2n67Cqj1uPh8NnA/ZhAg8hUbKl+kVHKwgUIwe6ZYPrg==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-freebsd-wasm32/-/sharp-freebsd-wasm32-0.35.5.tgz",
+      "integrity": "sha512-Y/z91nEZ4uIBX5X3nfTovjU9lHNKFYbL2lpHCLVNmXQK03VIZvXBBt0KxbPGp2SdGSF+2mQU4e+hQaWOt86iAw==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "7615cfcccd7f89655e49ee489e8357068792263276e3507004e555623f926ccc",
+      "packageJsonSha256": "69bfa431b22e66118a10380c1600423a9752e15e6ba8bd9d20d484a6c6b2b1bf",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -225,16 +225,16 @@
     },
     {
       "name": "@img/sharp-libvips-darwin-arm64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.2.tgz",
-      "integrity": "sha512-9J6ypZFpQBj4YnePGoq/S38w6nz+vqg5WZLrLGY4YuSemdMq47GMLBPO42MzwdGwpg/agZ7xzZcFHa48xlywfg==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.4.tgz",
+      "integrity": "sha512-5R89nBYiRdUlSWJxPhO+GVtaXzXSxKnRu/xqMn3KTA3L9EB9Oy/P+Nn2f2vlhPuUdy/Zusb2DarbyTpGCfEDuw==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "528cec2e521eaae471fc2f7dfecf25853f54511886523adc63e0096dc15064bc",
+      "packageJsonSha256": "394ecfe4e823ebf6ddc9f9b7155046aad1f0492300920323ddfb84cae85dbac0",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "47083f1ae7e990f74a56f576bcb8434051cb84ed1982fa57932720869e5147fe"
+          "sha256": "5dd6d3c034f925604681d49b7bedc71bd08dcf3d0cfc6d16b9f0569497d700dc"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -246,16 +246,16 @@
     },
     {
       "name": "@img/sharp-libvips-darwin-x64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.2.tgz",
-      "integrity": "sha512-m2pW1n6cns9VaubNwsZ+c3CRYjxNQWgJ5gPlnL1nbBcpkBvFm6SCFN5o0psFHI8w9n11NKhFkeEDns98tiqbEw==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.4.tgz",
+      "integrity": "sha512-iR2OKH80yi0U+dUplyh3/xdpFvps6YkCwsXenIJxqxR1v9o+xtKTGbS9H7cps+2Vxjc8B1j96p75NmTGjIhtpQ==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "554b0f48e9c027632a422504926895b4e9c82f5bf929705df07dd156d8f17306",
+      "packageJsonSha256": "83fed0c22436ac0e5c3d1d9f73622a0428de23f19a33882604ee8dc72b9697b5",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "bbb84e1fa86b44508e893afe1a84a640cd452c0e671f001256959352bfacb7e5"
+          "sha256": "986086beb25bd1b05712a2a0689a64f2e422ae5d7f0d9e46dad44fba3f9a13ff"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -267,16 +267,16 @@
     },
     {
       "name": "@img/sharp-libvips-linux-arm64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.2.tgz",
-      "integrity": "sha512-dqVSFynCox4C/J8kT16V7SIFAns0IjgLwkvYT7p8LQVmJ5OS5b6tI9IGflxTeuBS//zXeFIUbwt5dwxyZ17cnA==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.4.tgz",
+      "integrity": "sha512-Y3dgX/6lE2QhQb+Gxy0WZxfg9MEm/JBjamZpS2IklP7xIQoKN4hzAm7KcMVGtaVDt3neE9OKBC7vAfonA/Lr1A==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "7ec84e72bfc63227ed5ea6679dce42f30a76fbafbbbeeb8def19e3c8a19d18a4",
+      "packageJsonSha256": "a3d16b47b7c0a55ddb43afa9678a9a83b6a27edbd3cf42d41e53c7838930982b",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "b05efaa208519f349746a54ee195c433ab8e5c250847a257c984c7a9dc68df20"
+          "sha256": "bdf6919b0ffd7dcd31907ca49f520f26e8543825e0358f51b9036fed428eddb6"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -288,16 +288,16 @@
     },
     {
       "name": "@img/sharp-libvips-linux-arm",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.3.2.tgz",
-      "integrity": "sha512-1eMLzy92I4J6rmi4mAT8yC3HxOtniyGELlzGbNMLLeqe052ahFQ0h6LFq+lh5DsDIdYViIDst08abvSbcEdLXQ==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.3.4.tgz",
+      "integrity": "sha512-LmRtTsOHuvM2+wlO2Db37dx5MiZhB0FvSunciw48YjdOkZz9KAiRbm8ujeMOA1INqmei5NapFxYEK1D1ZSidmw==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "1f6f064fdce43cfa1639bac7deb606fcc44ecb33ad9fa14107f198bb953430fe",
+      "packageJsonSha256": "c289aa94721a722070046b9f275b9d5c780e9313bf80d636631ce2e0536494b0",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "8562d3e04aa8abf13264a8a27152cc5e9da7269984961871008cab475e0f2e63"
+          "sha256": "d2fbff9f36a84a34bd77255a844ae61de18688b15e0b7bd0a41c0c30391660d7"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -309,16 +309,16 @@
     },
     {
       "name": "@img/sharp-libvips-linux-ppc64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-ppc64/-/sharp-libvips-linux-ppc64-1.3.2.tgz",
-      "integrity": "sha512-3z0NHDxD6n5I9gc05U1eW1AyRm+Gznzq3naMrthPNqE6oYykcogW0l/jfpJdjYnuNl8R7yI9pNbE1XiUeyq0Aw==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-ppc64/-/sharp-libvips-linux-ppc64-1.3.4.tgz",
+      "integrity": "sha512-Le6boB8Tai0Nis+gIxIpKx68UDVVIqdR8Tin5Yf1z2LJJQLDJvCDRqRu+jC2qCoD+eIomonmOwB4smBRxfVpYQ==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "2c369a496e104c57cc873abddfce05ae65d176cf935e71907379fa27da170fdd",
+      "packageJsonSha256": "a778b6f290f025286eccb9a4b5c050874f2b6c259320049b55974b81d6f4ed18",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "6cf3175d5bf6b5335de0b062b1c000809c273a88e093e8c3a41d690b4a0f639e"
+          "sha256": "6fb8b7207acc691c55856a65207571da154ee155b163992f2e7d88620ca55194"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -330,16 +330,16 @@
     },
     {
       "name": "@img/sharp-libvips-linux-riscv64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-riscv64/-/sharp-libvips-linux-riscv64-1.3.2.tgz",
-      "integrity": "sha512-bsb4rI+NldGOsXuej2r8OdSS8+zXDVaCWxyWrcv6kneTOlgAHtZABRzBBCwdsPiD90J4myNJuHpg6kA20ImW/w==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-riscv64/-/sharp-libvips-linux-riscv64-1.3.4.tgz",
+      "integrity": "sha512-aHkkIEHPRdQEegJN20MLmGtxYD9R2wQr3Cwpddnu5+YKMt6Uzax7S9h5gpZTo8wyrGuZSlfQ63OevL5mTyOC7Q==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "7cdc662421a96a4f34222a8892189be53970d5f1e8962a4702ea2e507986f3c5",
+      "packageJsonSha256": "78f03e8ee65da9b395fa8d13dfc8a243f23b79825e8b8101b8e7ddeb5f478dbf",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "913086c8cc5ff42f3394bdc8b45fb574ce75c3fb8cb8f4e5817338f751935b92"
+          "sha256": "cd5163af4e88135a82f0cd0b94bbd331e0eff4e5e47d8b5c0d97a55b0dfccfcd"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -351,16 +351,16 @@
     },
     {
       "name": "@img/sharp-libvips-linux-s390x",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-s390x/-/sharp-libvips-linux-s390x-1.3.2.tgz",
-      "integrity": "sha512-/ABshyj8gCpyIrNXnHn4LorDJ0HHm1VhXPBlxZ8zAtfVPAaSafXPGn+sUSIRiwaSBy0mmFjSjiXI5mkcwdChKQ==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-s390x/-/sharp-libvips-linux-s390x-1.3.4.tgz",
+      "integrity": "sha512-ra/mB6MikESDUO7Yg+Mi95bFBb9GsObURuhnOv3OqknjGe9sZrG8tCe9q0xSIGrtLgvgw0gKnFWcK4blSgQOuQ==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "1b1d2b5492ca9b50a60fd1bd161ed51431a8ec96bb7b9f29494e819ac6df05e2",
+      "packageJsonSha256": "a8791851caefd9b3c8e90f31ea278f7bdac5d277182435d7b1b5db5759e207aa",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "978760ba002481940b97aeb87450c96cbb985d3607dbc30a4b3ad5cf0e1c484e"
+          "sha256": "517dabfb009423898c6aa79a632b7b2110857e0e5c4889c5c1cf85c239270cf3"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -372,16 +372,16 @@
     },
     {
       "name": "@img/sharp-libvips-linux-x64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.2.tgz",
-      "integrity": "sha512-ITPEtgffGJ0S6G9dRyw/366tJQqFRcHWPHhC+Stpg3Z8AEMrDrTr2lhdz4f/Y/HMbRh//7Z5mBzEpVdi62Oc3w==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.4.tgz",
+      "integrity": "sha512-GJ//SSXbnwSDes02umB3nDJLFcQzw8a18V8fyhqr6tV515tOEMdImjjxj1AoafMRz56F3PHgftnj1QEKSU1zkw==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "5e608ea09d6673ea94f3a2b827cefaa2ef767658b4930451e2fd956870d8d5f5",
+      "packageJsonSha256": "2c5f6f9abf74c1492622d5dc4e4da056ab0712fd71de61e03a687c88b8cdab4e",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "4f87b4934d26d52ed65a42e96bfe88e75ac98dbd3bc302b50fe6c07d22e42630"
+          "sha256": "b4fb1a9f5909cfd58edb4177c2028ce3033cf8651aef740a554c1dc58b3c5ee3"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -393,16 +393,16 @@
     },
     {
       "name": "@img/sharp-libvips-linuxmusl-arm64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.3.2.tgz",
-      "integrity": "sha512-zE9EdiUzUmg5mDT5a1rk5fYJ6GWPloTwWBYDS14naqHsL+EaMpDj1AWnpLgh3u0YCORv2Tt50wrcrpYqkP97Kw==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.3.4.tgz",
+      "integrity": "sha512-hvulFwtjUcagsis6BBxHwGFwWoNZjgYmULGVrZcyfNbjA8hKILbRxGg15/7w5HDyXHXUos/j6baAWqnCyQ2DWA==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "7225d2a2a5c9aad166305aafe52078830338803e29b243526a6a3f1b3f02102f",
+      "packageJsonSha256": "becf49c2f03f2a35b342a8bada9f5da9a3938cb1a25268b889314117b95886ff",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "1a42557691426812906e98442b6575bd3fd509a3a0ea53d28e9ce52c2ccbb243"
+          "sha256": "1671df5758d1976c073b74d853d5267b286cac16a6492e912afb90b1e3d81be5"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -414,16 +414,16 @@
     },
     {
       "name": "@img/sharp-libvips-linuxmusl-x64",
-      "version": "1.3.2",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.3.2.tgz",
-      "integrity": "sha512-m0lrLiUt+lBYnCFr8qV/65yMR4E/c7/wf78I5eKTdkEakFAlZ9QlzEM3QIhhAwVeUhLAHLcCq7a7Vszq/oFNZQ==",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.3.4.tgz",
+      "integrity": "sha512-6zXKeE/p39I1AmA3cJG35eyBGNqNddLnUXjhwBnsGjFPWqf5VKkDBEqaEkPDoTEtkxwi2vv8Tcr2mDyP4So7Fg==",
       "declaredLicense": "LGPL-3.0-or-later",
       "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "0b571b067d46b8bd8d5214b41c7e54fd3942c0d8e1d581f6f19897da8c5a3d15",
+      "packageJsonSha256": "9d93c5ff1a47f5c79286f6c832e0ab9001feff6db50b9085f578b20a663b580e",
       "licenseEvidence": [
         {
           "path": "README.md",
-          "sha256": "2948195d2a4f5bb3c9cdc22ac4184e38b63c8319c2753d454571cf7b31482b17"
+          "sha256": "df733be80a44f45878f212d7f0859ffd18fbdd8ed988b5226663487732aa1c1c"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp-libvips",
@@ -435,12 +435,12 @@
     },
     {
       "name": "@img/sharp-linux-arm64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.35.3.tgz",
-      "integrity": "sha512-QgKDspHPnrU+GQ55XPhGwyhC8acLVOOSyAvo1oVfFmrIXLkDNmGWzAfDZ4xK8oSA1qBQrALcHX0G5UZni/SuFQ==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.35.5.tgz",
+      "integrity": "sha512-LYVx5JTsOM2CBzmxreh+nl64/3H6Xb09iSLknqH47z2T2DFFxDeFLP5y4dJwe6H7uGQlHPyEEtIqyo3DYsRwdQ==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "200cc2cfa9dbd31ee4cb3b8acd78d0d6e6259181e66384cd75f9ed5932705da3",
+      "packageJsonSha256": "46b7220846b8c6a552f002f62ab2c855f33a4013fb97d1e54c6a4895e4317c8b",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -459,12 +459,12 @@
     },
     {
       "name": "@img/sharp-linux-arm",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.35.3.tgz",
-      "integrity": "sha512-affVWCTLooy8TSxbDx2qkzuDeaWLNVBA+P//FNBirHsXpP2fuBhk5AuboYUnrDnzoXes8GFjpTx0SBFOCRg+FA==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.35.5.tgz",
+      "integrity": "sha512-LEaXK2WdXVK5ykcw0buWyPMsmLLL2vpHLD6yrNSW+JGEL3BZPA4tpKN6iaMc4AxTTAoaX/sU1rOL51lcIz48ZQ==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "cf3e48d460dec81ff758f3cb67df929603beb02f7d862e7038118f4413c2baeb",
+      "packageJsonSha256": "8207ab9e7711f1425bba84efcaa4cbeaff0119509d22c10fd5d77ff546dc7746",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -483,12 +483,12 @@
     },
     {
       "name": "@img/sharp-linux-ppc64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-ppc64/-/sharp-linux-ppc64-0.35.3.tgz",
-      "integrity": "sha512-sMd8rDxmpLOwv/7N44klFjOD5DUO7FLdjiXDI0hoxYaf7Ar262dQIEkosE98bps+5HPLtp/EvNqeqQtOycP/IA==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-ppc64/-/sharp-linux-ppc64-0.35.5.tgz",
+      "integrity": "sha512-QVxAAq8evVRI9ia2vqgwrmWucn5Dfv+JdWzj75pD8omHLPSP7f8p20O8jxzjCcuCEQEOtYOZUmX1hkiZ0kdevA==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "6b242b0647d5535ece022d44c6947b8aeb70f834a98b7858594d1d8b646625e5",
+      "packageJsonSha256": "0c3ead0879f28def200340689be6143425a2b32bff281759f113b9ba862b6bfc",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -507,12 +507,12 @@
     },
     {
       "name": "@img/sharp-linux-riscv64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-riscv64/-/sharp-linux-riscv64-0.35.3.tgz",
-      "integrity": "sha512-0Eob78yjlYPfL5vMNWAW55l3R9Y6BQS/gOfe0ZcP9mEz9ohhKSt4im1hayiknXgf8AWrFqMvJcKIdmLmEe7yeQ==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-riscv64/-/sharp-linux-riscv64-0.35.5.tgz",
+      "integrity": "sha512-LtdreXguaavKODPIfzJ4kffx7UNt1omwtK0rch4EBbbSTXPnxWmYSayXdLJw0fJzQ97kHt1gL/yh4tvU+nCyRQ==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "9b7e2a0b1de469eb21b588d18c06cbd1f91d0c28aadaaca8c4a7c5e8b5008dd1",
+      "packageJsonSha256": "2729656e1c775a00bbb7f4af7cfdcd0debbb004775aad7139ff842ce14dacfba",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -531,12 +531,12 @@
     },
     {
       "name": "@img/sharp-linux-s390x",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-s390x/-/sharp-linux-s390x-0.35.3.tgz",
-      "integrity": "sha512-KgAxQ0DxpNOq1rG2t5cgTgShJFGSuU7XO45cqC+1NVOuZnP6tlgZRuSYOfNupGkHID0o3cJOsw4DVeJpMovcGw==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-s390x/-/sharp-linux-s390x-0.35.5.tgz",
+      "integrity": "sha512-UZasTOFiYzotTsGOCu42BfUzP6Tu6Do/947iRm1RsLKvlllxwGcn4RN27LibGWceix4Y+Pmw3jsnTcCQIgWjqA==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "c78c74f974d82d4687c03963c0fcf732bbc531b832af089bb3974caadfc42e5d",
+      "packageJsonSha256": "12048c0a289934fb58e8b5d3cb8476c1ae280395c9291dc749a839dd07f880ec",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -555,12 +555,12 @@
     },
     {
       "name": "@img/sharp-linux-x64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.3.tgz",
-      "integrity": "sha512-8pqvxubL2PGdhlPy6GLqzDYMUjyRmKAwKHYKixpdJYBUK7PJ0C029XdsnpFIdgRZG68fZiGdHVWcKPvtiPB4cA==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.5.tgz",
+      "integrity": "sha512-SxFtLTeJInhAA9Q836kux2vZNeOBQEx658qvbboZScr0wIARym3IcGmW7KpVD5sbVg0Ojy+udFQdayYIZyoNog==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "d376c62ff00201873f3b8446580df9b08e4c49469f4ecf6cb13e36cc63085e4b",
+      "packageJsonSha256": "181c58413d16ac3ce035f39c94c614031e03c023d88315712a81ed210c9fa04c",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -579,12 +579,12 @@
     },
     {
       "name": "@img/sharp-linuxmusl-arm64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.35.3.tgz",
-      "integrity": "sha512-Vz0iQjzzcSX3HCbfwFfCSG/9SCIqyO0mH2sXyiHaAYfBk0cRsCWXRyQYX0ovCK/PAQBbTzQ0dsPQHh5MAFL59w==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.35.5.tgz",
+      "integrity": "sha512-9HbMclmI1zlNkFRs3z9/eBtDjfD0sGlrX1z6b1qwmiFY5ElDLh4BC0LPBdVp7z1DXFiKlIcznf+ZlsuZzLxQqg==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "c0d124f8b27e5788291edaa0f38a8fbdd6cf6d49ab7f923dd0f3cfc7e1c7ca0e",
+      "packageJsonSha256": "e6009c2ccc8de0566e83f3287ef076de4c069b21820c1e79c49b319a307496ad",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -603,12 +603,12 @@
     },
     {
       "name": "@img/sharp-linuxmusl-x64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.35.3.tgz",
-      "integrity": "sha512-6O1NPKcDVj9QEdg7Hx549EX8U0rp6yXQERqru6yRN7fGBn32UvIRJUlWnk+8xDCiG76hXVBbX82NZ/ZKr0euIg==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.35.5.tgz",
+      "integrity": "sha512-4KOphqB035HrVdqLZfCgMzzERrQkkzOwRhl4OAkRO1YCldbaFjySXMaK534Mo0V+LndnlJk+sbUyLeU0ULyD1A==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "c62b90708a9980f2a7c8212f4ce96bd36b28005a82d8d531f73275e9c2f273db",
+      "packageJsonSha256": "1d41eb946e8c574f27606680c8a674adce6936ef3fc05b754be38a3e3fd3857e",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -627,12 +627,12 @@
     },
     {
       "name": "@img/sharp-wasm32",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.3.tgz",
-      "integrity": "sha512-cZ0XkcYGpHZkqW6iCkqTcmUC0CD9DhD5d/qeZlZkfRBn6GnHniZXLUo5+9xw8Iv76YE6LQFN9YNBlKREcCG76w==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.5.tgz",
+      "integrity": "sha512-Ptsga1su4tQx+LLF1ECS9U6nz5kmrXKo6XVbtR48Ke3ZRxxgaWBu7IDtEe1quo8hiupwm6WFqxVlXaSf7IINGQ==",
       "declaredLicense": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
       "concludedLicense": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
-      "packageJsonSha256": "26d4d0fe20bd454f0947c133db9e635b0757a6398c845b6b2a9d7c42a99a5778",
+      "packageJsonSha256": "59d5eeaaac1c43434701f08e9ea78648aa54011159ff2eb192550432608e05c1",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -652,12 +652,12 @@
     },
     {
       "name": "@img/sharp-webcontainers-wasm32",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-webcontainers-wasm32/-/sharp-webcontainers-wasm32-0.35.3.tgz",
-      "integrity": "sha512-2rnq7bX3NzeR2T4YWgz8qiG4h3TSdMe+vN1iQXpJleSJ3SM5zQ8Fy2SyyXAWlbxpEZ2Y+Z4u1BePgJEYbSy80Q==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-webcontainers-wasm32/-/sharp-webcontainers-wasm32-0.35.5.tgz",
+      "integrity": "sha512-hfhF/FmoQyTUkA0bIKFOtw536BQSeBMe6BF6QyWlrPxT754+TFLaZ7sKKTfvvM0yJgKgaYTwnFCIZ/GuDw5SUA==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "7a7eacf8a461f2526548e35cee16e68d25ef9d2a410939c09c4ba42b8cad2973",
+      "packageJsonSha256": "3059ac69589f4e94c5b5f03afedab091cf5e41c63c76d634dfdd0844622c57dc",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -676,12 +676,12 @@
     },
     {
       "name": "@img/sharp-win32-arm64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-win32-arm64/-/sharp-win32-arm64-0.35.3.tgz",
-      "integrity": "sha512-4bPwFdMbeC4JQ8L8LOyWp6nsHcboP5fxkp6iPOXz2Vg49R42TuMs2whkJ5OAP4/Ul035qOzy0AecOF9VOscn4w==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-win32-arm64/-/sharp-win32-arm64-0.35.5.tgz",
+      "integrity": "sha512-X4t7g+7ZA5DKblCBEXGjUqqemj4vczING/5viFwAL8h4N3qYeyjwdCvRLHi4EdOUI+2Z7UFlp1VM+p/AuEtm6Q==",
       "declaredLicense": "Apache-2.0 AND LGPL-3.0-or-later",
       "concludedLicense": "Apache-2.0 AND LGPL-3.0-or-later",
-      "packageJsonSha256": "818c3a94f09f76c71def7ec6b0f201a159ea5e673e0b9b515c72561550376b4d",
+      "packageJsonSha256": "5c2b042fc5b437b43bf9f709e57356e0b5ed3975c3d7500a74157cf784e1c83a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -689,7 +689,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "274c9c3ce77170a73f9974cbb4e6ca617271219f48b34b8c1df213538ab2ffa0"
+          "sha256": "64357d4f111b6add13806616b45c0a760afdf314b4f6e01f7fb6fc6894562df9"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp",
@@ -701,12 +701,12 @@
     },
     {
       "name": "@img/sharp-win32-ia32",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-win32-ia32/-/sharp-win32-ia32-0.35.3.tgz",
-      "integrity": "sha512-r53mXsBN6lFUDiST764SvgwUdHAqM4rPAiDzAmf4fLoB6X/rkfyTrLCg6+g17wJJiCmB3JYgHuUldCWUIRFSXw==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-win32-ia32/-/sharp-win32-ia32-0.35.5.tgz",
+      "integrity": "sha512-5Zm82LoBc43nhwNybZlG7Y1KO//Zhsn306fQl29ZOuStHLGTo3BWL83q3cznX0poxSAMuYL1On/BHBxkBeKr6A==",
       "declaredLicense": "Apache-2.0 AND LGPL-3.0-or-later",
       "concludedLicense": "Apache-2.0 AND LGPL-3.0-or-later",
-      "packageJsonSha256": "663f406847e0c77e6b408dd5deea6c692ca57e2b727b661ef0d1cb6c7e34aafb",
+      "packageJsonSha256": "38fde73f4f2cb26026dcee9190665b17f966f25b5d3576f985905a81b01a1e5b",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -714,7 +714,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "a0055c3ae7d1d8d409b0e9c21f008914adcf7adf8d85bf4186e416033d5192d1"
+          "sha256": "9bc1b102b966e442800ecbba245d0145778fb74acfbfca17a332a2e12dba85c8"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp",
@@ -726,12 +726,12 @@
     },
     {
       "name": "@img/sharp-win32-x64",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.35.3.tgz",
-      "integrity": "sha512-D4y1vNeZrIIJCN+uHaWVtH86B+aCrdMYYjicy9pXHvbGZeGYLLSd3wdVuC37FxVXlU1ARsk84eKWfWMXGYEqvA==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.35.5.tgz",
+      "integrity": "sha512-x76eH0vEiHlcMQu8Y8IenntaACtddpT6W0wmXtWrnKcnKI7ME5DdgqhAD6SEWOEl1v2zDvkZDhFA9KnURwpfqg==",
       "declaredLicense": "Apache-2.0 AND LGPL-3.0-or-later",
       "concludedLicense": "Apache-2.0 AND LGPL-3.0-or-later",
-      "packageJsonSha256": "230a4c229515fba8160b12804155435c41e84fa8392793e966f7292648e04299",
+      "packageJsonSha256": "697b3d89590e3b988b51764bd22dfd6f4a1b35cd4eb12c664eca7987e8ee6115",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -739,7 +739,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "280e7d164420cfc1a1b192a582bf53e3dba97b86a5c3575f878b674ad1d41e13"
+          "sha256": "3d083ada5ebafe1e6c227daa7b061d4254b61df4a3901c359ffdeac817ce5866"
         }
       ],
       "sourceUrl": "https://github.com/lovell/sharp",
@@ -751,12 +751,12 @@
     },
     {
       "name": "@modelcontextprotocol/sdk",
-      "version": "1.29.0",
-      "resolved": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.29.0.tgz",
-      "integrity": "sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==",
+      "version": "1.32.2",
+      "resolved": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz",
+      "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "7ab20eba8fee70f316516b5b3fc45837294caee7e4dd36f2a1593210b0f003ac",
+      "packageJsonSha256": "7a8d6f79ee52e2bf7cfe23f2d79f7e3c0ab6a3912a340ec345d6ff014534d59d",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1206,19 +1206,19 @@
     },
     {
       "name": "body-parser",
-      "version": "2.3.0",
-      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-2.3.0.tgz",
-      "integrity": "sha512-2cGmJupaNgg+QUwVLAucDuWuoMZ6EX9iHDRswZ5lsNYEmwPaRknMPCLZz07yTzVq/83p4o/wzbDZbBrTvGGTIw==",
+      "version": "2.4.0",
+      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz",
+      "integrity": "sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "ae841913f51a2b463ba86e011564784654dad953352dc972baf59f87da4b2d36",
+      "packageJsonSha256": "9410a56eb52cfe53ec48f013c872d4d336bb1cad66ea166bf3d97d2807bf542a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "23d466b1b134b415b66fa50c6526b4cf3e7b9258554da88d3abb371721e7ce68"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/body-parser/-/body-parser-2.3.0.tgz",
+      "sourceUrl": "https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz",
       "patch": null,
       "review": []
     },
@@ -1367,6 +1367,24 @@
       "review": []
     },
     {
+      "name": "content-type",
+      "version": "2.1.0",
+      "resolved": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz",
+      "integrity": "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "33102772db7c8375395bdcc11e7004c597b4cdbe457d8dd0ae2e56f5a2d28637",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "257aed98914108e91a337912727b6a802eef218248507f74b76faffaff517a38"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz",
+      "patch": null,
+      "review": []
+    },
+    {
       "name": "cookie-signature",
       "version": "1.2.2",
       "resolved": "https://registry.npmjs.org/cookie-signature/-/cookie-signature-1.2.2.tgz",
@@ -1422,12 +1440,12 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
-      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
-      "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+      "version": "7.1.2",
+      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "2e106cd9b4ae4e34ead35218371a0d4e172da72515a4f8f97d69a2e1fe3dee82",
+      "packageJsonSha256": "850ebd56954d0f17e10835c7c733e2a2d49bfa6db5ae53853994ede1cd70e7f5",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1964,12 +1982,12 @@
     },
     {
       "name": "fast-uri",
-      "version": "3.1.5",
-      "resolved": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.5.tgz",
-      "integrity": "sha512-gHwA1O9LDIcKunMKhObS/HimwtehO1nPUECKAu5TpKgaO19fcWEl4bliWe1jWxVFvIXztJjjQ4L8XQ1EU9f7Jw==",
+      "version": "3.1.9",
+      "resolved": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "integrity": "sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==",
       "declaredLicense": "BSD-3-Clause",
       "concludedLicense": "BSD-3-Clause",
-      "packageJsonSha256": "3b01e17f5de289a0905ad894187235c8a8bb284a1fd285b40227b1d862f86b4d",
+      "packageJsonSha256": "06728ad83c4df979c6895d089452622441e34afe9b1c24584e2acac8d94a2876",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2251,12 +2269,12 @@
     },
     {
       "name": "hono",
-      "version": "4.12.34",
-      "resolved": "https://registry.npmjs.org/hono/-/hono-4.12.34.tgz",
-      "integrity": "sha512-GqXJqY/xJkJmuloTrnV1ZEXG3fqte+VjkUqoRNZXcrUidiUOP4fMSIHHY4tsqZBK++kVyWmt/AAfSUuy57/eSA==",
+      "version": "4.13.24",
+      "resolved": "https://registry.npmjs.org/hono/-/hono-4.13.24.tgz",
+      "integrity": "sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "83da95303f0d0e1df8b146d3d12df282e7ba0b28204a83501e8b29ba1bebd131",
+      "packageJsonSha256": "2bdc60f5692fd309bfd3d50bf77778fa70e505bffb3342ffbd198c77d4da8609",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2304,6 +2322,24 @@
       "review": []
     },
     {
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "resolved": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.3.tgz",
+      "integrity": "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "f24ad03476d51470a5b069e65b03ef6383d615897ffe2239edf22584ea0e3d03",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "ac779f7314c74f232ef847ea86e714abe25cf6eeb5cc97b69451b74e2af6492d"
+        }
+      ],
+      "sourceUrl": "https://github.com/pillarjs/iconv-lite",
+      "patch": null,
+      "review": []
+    },
+    {
       "name": "inherits",
       "version": "2.0.4",
       "resolved": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz",
@@ -2323,12 +2359,12 @@
     },
     {
       "name": "ip-address",
-      "version": "10.3.1",
-      "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.3.1.tgz",
-      "integrity": "sha512-1e9d3kb97NHJTIJDZW9rKqW2h6+dFa50Dy0fpPSMQp2ADje5gvKsXmdiK6dwY5t76TaTt5+P5N1Y/LoToIxP6g==",
+      "version": "10.7.4",
+      "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.4.tgz",
+      "integrity": "sha512-DWBMKyeM25D70nrIiTkgQth59/G+naKOTep6huF9j+GmeK3DMD60Zvxg5d5qQnz+38AHgou6ean2LECX+lrKDg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "4a0a3acff34188079b379a63f5752659c83185004febca496c388d1d5ca2ed7c",
+      "packageJsonSha256": "da8deffa558848bddae7ebcc7875cddb7edfc6a996de046560cf10ff0a4b0094",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3099,12 +3135,12 @@
     },
     {
       "name": "protobufjs",
-      "version": "7.6.5",
-      "resolved": "https://registry.npmjs.org/protobufjs/-/protobufjs-7.6.5.tgz",
-      "integrity": "sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==",
+      "version": "7.6.6",
+      "resolved": "https://registry.npmjs.org/protobufjs/-/protobufjs-7.6.6.tgz",
+      "integrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
       "declaredLicense": "BSD-3-Clause",
       "concludedLicense": "BSD-3-Clause",
-      "packageJsonSha256": "893c7c89175f609c08fa04329c89cefb411faf5ad7da76213f64498485e81404",
+      "packageJsonSha256": "0e56b70de03bffc143e74311b42ae22b557370a4a1f4b5066568fbc77857639a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3117,19 +3153,19 @@
     },
     {
       "name": "proxy-addr",
-      "version": "2.0.7",
-      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz",
-      "integrity": "sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==",
+      "version": "2.0.8",
+      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz",
+      "integrity": "sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "e490a79f8058cbb7c0e9fd3b9977013102b5cbd8d232259b93bb2ebf85834a51",
+      "packageJsonSha256": "b2e305ca817ae4e8b088e07f38c5df1d7ad77aa3473809e4c37a9a1c83600225",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "a7996721249a136fbcfc1c201bcb5f414f38a701d4a24f28abe65e16cfcce813"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz",
+      "sourceUrl": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz",
       "patch": null,
       "review": []
     },
@@ -3153,12 +3189,12 @@
     },
     {
       "name": "qs",
-      "version": "6.15.2",
-      "resolved": "https://registry.npmjs.org/qs/-/qs-6.15.2.tgz",
-      "integrity": "sha512-Rzq0KEyX/w/tEybncDgdkZrJgVUsUMk3xjh3t5bv3S1HTAtg+uOYt72+ZfwiQwKdysThkTBdL/rTi6HDmX9Ddw==",
+      "version": "6.17.1",
+      "resolved": "https://registry.npmjs.org/qs/-/qs-6.17.1.tgz",
+      "integrity": "sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==",
       "declaredLicense": "BSD-3-Clause",
       "concludedLicense": "BSD-3-Clause",
-      "packageJsonSha256": "79bf51639d428f4eb6c87cedb7f0d79d5c699e1870cc1dcda31f0c7d3c694611",
+      "packageJsonSha256": "863f2d7bdf692921c2d743280760cb486db0fad3984f41ea195486f152ffaa84",
       "licenseEvidence": [
         {
           "path": "LICENSE.md",
@@ -3387,12 +3423,12 @@
     },
     {
       "name": "sharp",
-      "version": "0.35.3",
-      "resolved": "https://registry.npmjs.org/sharp/-/sharp-0.35.3.tgz",
-      "integrity": "sha512-ej0zVHuZGHCiABXcNxeYhpRnPNPAcvbG8RMdBAhDAxLKkCRVSpK3Iyu7qbqw3JMzoj0REeM6f3tJLtVwl0023Q==",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/sharp/-/sharp-0.35.5.tgz",
+      "integrity": "sha512-Ywn4OnzGukp7CDMrp08RQ50YKmuwG47brZgIVPTvBaaAfQlRlygrRqSrxdCiL9M+LlzLBiJ68IR1QqvzHyjC7g==",
       "declaredLicense": "Apache-2.0",
       "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "0f3a7e7eb4f22978dfde46e6c7c6ecf3b86b43e33c3d366de88b334b4610c3ff",
+      "packageJsonSha256": "ad4a2535d72eb638053a38867b1abf43c328cd1c1dbae5cf4172d498365a8b97",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3447,12 +3483,12 @@
     },
     {
       "name": "side-channel-list",
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.0.tgz",
-      "integrity": "sha512-FCLHtRD/gnpCiCHEiJLOwdmFP+wzCmDEkc9y7NsYxeF4u7Btsn1ZuwgwJGxImImHicJArLP4R0yX4c2KCrMrTA==",
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz",
+      "integrity": "sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "48b25a94e64980d573699ad6f5128ac8c521e908884a41a3835e97ef529ed584",
+      "packageJsonSha256": "90f0c08c6c17f4a3fa3dd61873223957b89da4201f01dc0c8b95b0b9e6a2a59a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3501,12 +3537,12 @@
     },
     {
       "name": "side-channel",
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.0.tgz",
-      "integrity": "sha512-ZX99e6tRweoUXqR+VBrslhda51Nh5MTQwou5tnUDgbtyM0dBgmhEDtWGP/xbKn6hqfPRHujUNwz5fy/wbbhnpw==",
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz",
+      "integrity": "sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "b33b18efda612f3149f2e5102b305cb77bc5067eae372fb1c83f74c263b5b18e",
+      "packageJsonSha256": "14da3b013c3762da85cfd8b173290285394dfa41870bc4a1e8243aaa38316f2a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3774,12 +3810,12 @@
     },
     {
       "name": "zod",
-      "version": "3.25.76",
-      "resolved": "https://registry.npmjs.org/zod/-/zod-3.25.76.tgz",
-      "integrity": "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==",
+      "version": "4.6.7",
+      "resolved": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e",
+      "packageJsonSha256": "c2d190d9ee4e0bdb60332aaa2130a6a98d65ddb903fe1d29248b15de57832c45",
       "licenseEvidence": [
         {
           "path": "LICENSE",

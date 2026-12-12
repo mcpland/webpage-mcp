@@ -96,7 +96,7 @@ SOFTWARE.
 ===============================================================================
 LICENSE MATERIAL 2
 Applies to:
-  - @modelcontextprotocol/sdk@1.29.0 (declared, type-only in current bundle)
+  - @modelcontextprotocol/sdk@1.32.2 (declared, type-only in current bundle)
 Source material:
   - app/chrome-extension/node_modules/@modelcontextprotocol/sdk/LICENSE
 ===============================================================================
@@ -925,7 +925,7 @@ SOFTWARE.
 ===============================================================================
 LICENSE MATERIAL 10
 Applies to:
-  - zod@3.25.76
+  - zod@4.6.7
 Source material:
   - app/chrome-extension/node_modules/zod/LICENSE
 ===============================================================================
@@ -1184,9 +1184,9 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ===============================================================================
 LICENSE MATERIAL 19
 Applies to:
-  - protobufjs@7.6.3
+  - protobufjs@7.6.6
 Source material:
-  - node_modules/.pnpm/protobufjs@7.6.3/node_modules/protobufjs/LICENSE
+  - node_modules/.pnpm/protobufjs@7.6.6/node_modules/protobufjs/LICENSE
 ===============================================================================
 
 This license applies to all parts of protobuf.js except those files
@@ -1457,7 +1457,7 @@ DEALINGS IN THE SOFTWARE.
 LICENSE MATERIAL 26
 Applies to:
   - cargo:once_cell@1.21.4
-  - cargo:pin-project-lite@0.2.17
+  - cargo:pin-project-lite@0.2.19
   - cargo:proc-macro2@1.0.106
   - cargo:quote@1.0.46
   - cargo:rustversion@1.0.23
@@ -1465,7 +1465,7 @@ Applies to:
   - cargo:unicode-ident@1.0.24
 Source material:
   - crates.io archive: once_cell-1.21.4/LICENSE-MIT
-  - crates.io archive: pin-project-lite-0.2.17/LICENSE-MIT
+  - crates.io archive: pin-project-lite-0.2.19/LICENSE-MIT
   - crates.io archive: proc-macro2-1.0.106/LICENSE-MIT
   - crates.io archive: quote-1.0.46/LICENSE-MIT
   - crates.io archive: rustversion-1.0.23/LICENSE-MIT
