@@ -7,12 +7,7 @@ import { join, posix, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { parse } from "acorn";
 
-import {
-  resolveChromeExtensionPublicKey,
-  validateChromeExtensionPublicKey,
-} from "./extension-public-key.mjs";
 import { loadReviewedLegalFiles } from "./legal-notices.mjs";
 import { validateUnifiedReleaseVersion } from "./unified-release-version.mjs";
 import {
@@ -35,13 +30,12 @@ const RELEASE_PACKAGES = [
 
 const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 const MAX_ARCHIVE_METADATA_BYTES = 1024 * 1024;
-const MAX_MCP_EXECUTABLE_SOURCE_BYTES = 16 * 1024 * 1024;
-const MAX_JAVASCRIPT_AST_NODES = 2_000_000;
 const MCP_PACKAGE_CONTRACT = {
   description: "Webpage MCP server",
   main: "dist/index.js",
   bin: {
     "webpage-mcp": "./dist/cli.js",
+    "webpage-mcp-server": "./dist/mcp/mcp-server-http.js",
     "webpage-mcp-stdio": "./dist/mcp/mcp-server-stdio.js",
   },
   files: [
@@ -127,102 +121,6 @@ function invariant(condition, message) {
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseExecutableJavaScript(source) {
-  const options = {
-    allowHashBang: true,
-    ecmaVersion: "latest",
-  };
-  try {
-    return parse(source, { ...options, sourceType: "script" });
-  } catch {
-    try {
-      return parse(source, { ...options, sourceType: "module" });
-    } catch {
-      throw new Error("packed JavaScript cannot be parsed safely");
-    }
-  }
-}
-
-function staticModuleSpecifier(node) {
-  if (node?.type === "Literal" && typeof node.value === "string") {
-    return node.value;
-  }
-  if (
-    node?.type === "TemplateLiteral" &&
-    node.expressions.length === 0 &&
-    node.quasis.length === 1
-  ) {
-    return node.quasis[0].value.cooked ?? node.quasis[0].value.raw;
-  }
-  return undefined;
-}
-
-function bundledDependencyForSpecifier(specifier, bundleNames) {
-  if (typeof specifier !== "string") return undefined;
-  return bundleNames.find(
-    (name) => specifier === name || specifier.startsWith(`${name}/`),
-  );
-}
-
-export function findExternalBundledDependency(source, bundleNames) {
-  invariant(typeof source === "string", "packed JavaScript must be text");
-  invariant(
-    Buffer.byteLength(source, "utf8") <= MAX_MCP_EXECUTABLE_SOURCE_BYTES,
-    "packed JavaScript exceeds the executable source limit",
-  );
-  const reviewedNames = [...bundleNames];
-  const stack = [parseExecutableJavaScript(source)];
-  const seen = new WeakSet();
-  let visitedNodes = 0;
-
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!isRecord(node) || typeof node.type !== "string" || seen.has(node)) {
-      continue;
-    }
-    seen.add(node);
-    visitedNodes += 1;
-    invariant(
-      visitedNodes <= MAX_JAVASCRIPT_AST_NODES,
-      "packed JavaScript exceeds the syntax-node limit",
-    );
-
-    let specifier;
-    if (
-      node.type === "CallExpression" &&
-      node.callee?.type === "Identifier" &&
-      node.callee.name === "require" &&
-      node.arguments.length === 1
-    ) {
-      specifier = staticModuleSpecifier(node.arguments[0]);
-    } else if (node.type === "ImportExpression") {
-      specifier = staticModuleSpecifier(node.source);
-    } else if (
-      node.type === "ImportDeclaration" ||
-      node.type === "ExportNamedDeclaration" ||
-      node.type === "ExportAllDeclaration"
-    ) {
-      specifier = staticModuleSpecifier(node.source);
-    }
-
-    const dependency = bundledDependencyForSpecifier(specifier, reviewedNames);
-    if (dependency !== undefined) return dependency;
-
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) {
-        for (const child of value) {
-          if (isRecord(child) && typeof child.type === "string") {
-            stack.push(child);
-          }
-        }
-      } else if (isRecord(value) && typeof value.type === "string") {
-        stack.push(value);
-      }
-    }
-  }
-  return undefined;
 }
 
 function verifyMcpSourcePackageContract(pkg, description) {
@@ -326,10 +224,8 @@ function normalizeReleaseTag(tag) {
 export async function verifyReleaseMetadata({
   rootDir = process.cwd(),
   tag,
-  environment = process.env,
 } = {}) {
   const tagVersion = normalizeReleaseTag(tag);
-  const extensionPublicKey = resolveChromeExtensionPublicKey(environment);
   const packages = [];
 
   for (const releasePackage of RELEASE_PACKAGES) {
@@ -343,10 +239,11 @@ export async function verifyReleaseMetadata({
     );
     if (releasePackage.name === "webpage-mcp") {
       verifyMcpSourcePackageContract(pkg, releasePackage.path);
-      for (const name of loadMcpBundleComponents(rootDir).keys()) {
+      for (const [name, bundledVersion] of loadMcpBundleComponents(rootDir)) {
+        const runtimeVersion = pkg.dependencies[name];
         invariant(
-          pkg.dependencies[name] === undefined,
-          `${releasePackage.path} bundled dependency ${name} must not be reinstalled by npm`,
+          runtimeVersion === undefined || runtimeVersion === bundledVersion,
+          `${releasePackage.path} dual-distributed dependency ${name} must match bundled version ${bundledVersion}`,
         );
       }
     }
@@ -376,14 +273,12 @@ export async function verifyReleaseMetadata({
     version: expectedVersion,
     tagVersion,
     packages,
-    extensionPublicKey,
   };
 }
 
 export async function verifyNpmPublishRef({
   rootDir = process.cwd(),
   ref,
-  environment = process.env,
 } = {}) {
   const prefix = "refs/tags/";
   invariant(
@@ -394,7 +289,6 @@ export async function verifyNpmPublishRef({
   const metadata = await verifyReleaseMetadata({
     rootDir,
     tag,
-    environment,
   });
   const expectedRef = `${prefix}v${metadata.version}`;
   invariant(
@@ -853,13 +747,15 @@ function verifyStaticLocalCommonJsDependencies(entries, entryPath) {
   }
 }
 
-function verifyPackedMcpPackage({
+async function verifyPackedMcpPackage({
   packedPackage,
   sourcePackage,
   sourceShrinkwrap,
   bundleComponents,
   tarEntries,
 }) {
+  const { findExternalBundledDependency } =
+    await import("./packed-javascript-policy.mjs");
   invariant(
     isRecord(packedPackage),
     "npm tarball package/package.json must contain an object",
@@ -890,11 +786,14 @@ function verifyPackedMcpPackage({
     "npm tarball npm-shrinkwrap.json does not match the reviewed repository source",
   );
   parseMcpNpmShrinkwrap(packedShrinkwrap, { sourcePackage: packedPackage });
-  for (const name of bundleComponents.keys()) {
+  const bundledOnlyNames = [];
+  for (const [name, bundledVersion] of bundleComponents) {
+    const runtimeVersion = packedPackage.dependencies[name];
     invariant(
-      packedPackage.dependencies[name] === undefined,
-      `npm tarball bundled dependency ${name} must not be an external runtime dependency`,
+      runtimeVersion === undefined || runtimeVersion === bundledVersion,
+      `npm tarball dual-distributed dependency ${name} must match bundled version ${bundledVersion}`,
     );
+    if (runtimeVersion === undefined) bundledOnlyNames.push(name);
   }
   for (const entry of tarEntries.values()) {
     if (
@@ -905,9 +804,9 @@ function verifyPackedMcpPackage({
       invariant(
         findExternalBundledDependency(
           entry.bytes.toString("utf8"),
-          bundleComponents.keys(),
+          bundledOnlyNames,
         ) === undefined,
-        `${entry.name} leaves a reviewed bundled dependency external`,
+        `${entry.name} leaves a bundled-only dependency external`,
       );
     }
   }
@@ -1231,7 +1130,6 @@ export async function verifyReleaseArtifacts({
   extensionBuildDir,
   extensionVerificationMode = EXTENSION_VERIFICATION_BUILD_MATCH,
   tag,
-  environment = process.env,
 } = {}) {
   invariant(artifactsDir, "artifactsDir is required");
   invariant(
@@ -1239,7 +1137,7 @@ export async function verifyReleaseArtifacts({
       extensionVerificationMode === EXTENSION_VERIFICATION_ARCHIVE_ONLY,
     `extensionVerificationMode must be ${EXTENSION_VERIFICATION_BUILD_MATCH} or ${EXTENSION_VERIFICATION_ARCHIVE_ONLY}`,
   );
-  const metadata = await verifyReleaseMetadata({ rootDir, tag, environment });
+  const metadata = await verifyReleaseMetadata({ rootDir, tag });
   const mcpRelativePath = `mcp/webpage-mcp-${metadata.version}.tgz`;
   const extensionRelativePath = `extension/webpage-mcp-connector-${metadata.version}-chrome-extension.zip`;
   const expectedFiles = [
@@ -1289,7 +1187,7 @@ export async function verifyReleaseArtifacts({
     ),
     readFile(resolve(rootDir, MCP_NPM_SHRINKWRAP_PATH)),
   ]);
-  verifyPackedMcpPackage({
+  await verifyPackedMcpPackage({
     packedPackage,
     sourcePackage,
     sourceShrinkwrap,
@@ -1310,16 +1208,6 @@ export async function verifyReleaseArtifacts({
     packedExtensionVersion === metadata.version,
     `Extension manifest version ${packedExtensionVersion} does not match release version ${metadata.version}`,
   );
-  const packedExtensionPublicKey =
-    extensionManifest.key === undefined
-      ? undefined
-      : validateChromeExtensionPublicKey(extensionManifest.key);
-  if (metadata.extensionPublicKey !== undefined) {
-    invariant(
-      packedExtensionPublicKey === metadata.extensionPublicKey,
-      "Extension manifest public key does not match CHROME_EXTENSION_PUBLIC_KEY",
-    );
-  }
   verifyExtensionManifest({ manifest: extensionManifest, zipEntries });
   const extensionBuildCompared =
     extensionVerificationMode === EXTENSION_VERIFICATION_BUILD_MATCH

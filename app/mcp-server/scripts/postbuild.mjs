@@ -48,7 +48,8 @@ fs.mkdirSync(path.join(distDir, 'logs'), { recursive: true });
 
 const readmeContent = `# ${packageJson.name}
 
-This program is the Native Messaging host for Chrome extension.
+This package contains the Native Messaging host, the default MCP stdio bridge,
+and an optional Streamable HTTP gateway for remote MCP clients.
 
 ## Installation Instructions
 
@@ -70,7 +71,23 @@ This program is the Native Messaging host for Chrome extension.
 
 ## Usage
 
-This application is automatically started by the Chrome extension and does not need to be run manually.
+Chrome automatically starts the registered Native Messaging host. Local MCP
+clients should normally run \`webpage-mcp-stdio\`; this does not open a TCP port.
+
+To opt into a loopback-only Streamable HTTP endpoint at
+\`http://127.0.0.1:12306/mcp\`, run:
+
+\`\`\`
+install -d -m 700 "$HOME/.config/webpage-mcp"
+(umask 077 && openssl rand -base64 32 > "$HOME/.config/webpage-mcp/remote-token")
+npx -y ${packageJson.name}@latest webpage-mcp-server --token-file "$HOME/.config/webpage-mcp/remote-token"
+\`\`\`
+
+Every HTTP listener requires a dedicated bearer token. Remote network binds also
+require additional Host/TLS configuration. Read the package's main README and
+docs/REMOTE_MCP.md before exposing the gateway outside loopback. The gateway
+still depends on the Chrome extension's Native Messaging host and authenticated
+local IPC bridge.
 `;
 
 fs.writeFileSync(path.join(distDir, 'README.md'), readmeContent, 'utf8');
@@ -80,6 +97,7 @@ copyIfExists(path.join(sourceScriptsDir, 'run_host.bat'), path.join(distDir, 'ru
 
 chmodIfExists(path.join(distDir, 'index.js'), 0o755);
 chmodIfExists(path.join(distDir, 'cli.js'), 0o755);
+chmodIfExists(path.join(distDir, 'mcp', 'mcp-server-http.js'), 0o755);
 chmodIfExists(path.join(distDir, 'run_host.sh'), 0o755);
 
 fs.writeFileSync(path.join(distDir, 'node_path.txt'), process.execPath, 'utf8');

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   chmod,
   mkdtemp,
   mkdir,
   readFile,
+  realpath,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -18,24 +19,34 @@ import { fileURLToPath } from "node:url";
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { parseDocument } from "yaml";
 
+import { findExternalBundledDependency } from "./packed-javascript-policy.mjs";
 import {
-  findExternalBundledDependency,
   verifyReleaseArtifacts,
   verifyReleaseMetadata,
   verifyNpmPublishRef,
 } from "./release-preflight.mjs";
-import {
-  EXTENSION_EXPECTED_ID_ENV,
-  EXTENSION_PUBLIC_KEY_ENV,
-  LEGACY_EXTENSION_KEY_ENV,
-  REQUIRE_EXTENSION_PUBLIC_KEY_ENV,
-  deriveChromeExtensionId,
-  resolveChromeExtensionPublicKey,
-  validateChromeExtensionPublicKey,
-} from "./extension-public-key.mjs";
 import { loadReviewedLegalFiles } from "./legal-notices.mjs";
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const RELEASE_PREFLIGHT_RUNTIME_MODULES = [
+  "legal-notices.mjs",
+  "mcp-bundle-components.mjs",
+  "mcp-npm-shrinkwrap.mjs",
+  "npm-license-inventory.mjs",
+  "packed-javascript-policy.mjs",
+  "release-preflight.mjs",
+  "unified-release-version.mjs",
+];
+
+test("workspace build filter is cross-platform and fails closed", async () => {
+  const rootPackage = JSON.parse(
+    await readFile(join(REPOSITORY_ROOT, "package.json"), "utf8"),
+  );
+  assert.equal(
+    rootPackage.scripts?.build,
+    "pnpm -r --filter=!@webpage-mcp/wasm-simd --fail-if-no-match build",
+  );
+});
 
 test("bundled dependency scanning distinguishes executable imports from codegen strings", () => {
   const reviewed = new Set(["ajv", "fast-uri"]);
@@ -154,29 +165,6 @@ function actionReferences(workflow) {
     .filter((reference) => typeof reference === "string");
 }
 const VERSION = "1.2.3";
-const { publicKey: testPublicKey, privateKey: testPrivateKey } =
-  generateKeyPairSync("rsa", { modulusLength: 2048 });
-const TEST_EXTENSION_PUBLIC_KEY = testPublicKey
-  .export({ format: "der", type: "spki" })
-  .toString("base64");
-const TEST_PRIVATE_KEY_DER = testPrivateKey
-  .export({ format: "der", type: "pkcs8" })
-  .toString("base64");
-const TEST_PKCS1_PUBLIC_KEY = testPublicKey
-  .export({ format: "der", type: "pkcs1" })
-  .toString("base64");
-const { publicKey: testEcPublicKey } = generateKeyPairSync("ec", {
-  namedCurve: "prime256v1",
-});
-const TEST_EC_PUBLIC_KEY = testEcPublicKey
-  .export({ format: "der", type: "spki" })
-  .toString("base64");
-const TEST_EXTENSION_ID = deriveChromeExtensionId(TEST_EXTENSION_PUBLIC_KEY);
-const TEST_RELEASE_ENVIRONMENT = {
-  [EXTENSION_EXPECTED_ID_ENV]: TEST_EXTENSION_ID,
-  [EXTENSION_PUBLIC_KEY_ENV]: TEST_EXTENSION_PUBLIC_KEY,
-  [REQUIRE_EXTENSION_PUBLIC_KEY_ENV]: "true",
-};
 const MCP_PACKAGE_TEMPLATE = {
   name: "webpage-mcp",
   version: VERSION,
@@ -184,6 +172,7 @@ const MCP_PACKAGE_TEMPLATE = {
   main: "dist/index.js",
   bin: {
     "webpage-mcp": "./dist/cli.js",
+    "webpage-mcp-server": "./dist/mcp/mcp-server-http.js",
     "webpage-mcp-stdio": "./dist/mcp/mcp-server-stdio.js",
   },
   files: [
@@ -499,9 +488,6 @@ async function createArtifacts(rootDir, overrides = {}) {
     delete packedPackage[field];
   const extensionManifest = createExtensionManifest({
     version: overrides.extensionVersion ?? VERSION,
-    ...(overrides.extensionKey === undefined
-      ? {}
-      : { key: overrides.extensionKey }),
     ...(overrides.extensionManifest ?? {}),
   });
   const [mcpLegal, extensionLegal] = await Promise.all([
@@ -546,6 +532,13 @@ async function createArtifacts(rootDir, overrides = {}) {
             {
               contents: "#!/usr/bin/env node\nconsole.log('cli');\n",
               mode: overrides.mcpCliMode ?? 0o755,
+            },
+          ],
+          [
+            "package/dist/mcp/mcp-server-http.js",
+            {
+              contents: "#!/usr/bin/env node\nconsole.log('http');\n",
+              mode: overrides.mcpHttpMode ?? 0o755,
             },
           ],
           [
@@ -664,6 +657,79 @@ test("release metadata requires aligned package and tag versions", async (t) => 
   );
 });
 
+test("release identity preflights run before dependencies are installed", async (t) => {
+  const rootDir = await createReleaseRoot(t);
+  for (const moduleName of RELEASE_PREFLIGHT_RUNTIME_MODULES) {
+    await writeFile(
+      join(rootDir, "scripts", moduleName),
+      await readFile(join(REPOSITORY_ROOT, "scripts", moduleName)),
+    );
+  }
+  const executionRoot = await realpath(rootDir);
+  const environment = { ...process.env };
+  delete environment.NODE_PATH;
+  for (const [arguments_, expectedOutput] of [
+    [
+      ["metadata", "--tag", `v${VERSION}`],
+      `Release metadata verified for version ${VERSION}.`,
+    ],
+    [
+      ["npm-publish", "--ref", `refs/tags/v${VERSION}`],
+      `npm publish ref verified for version ${VERSION}.`,
+    ],
+  ]) {
+    const result = spawnSync(
+      process.execPath,
+      [join(executionRoot, "scripts/release-preflight.mjs"), ...arguments_],
+      {
+        cwd: executionRoot,
+        encoding: "utf8",
+        env: environment,
+      },
+    );
+    assert.equal(
+      result.status,
+      0,
+      `dependency-free release preflight failed:\n${result.stderr}${result.stdout}`,
+    );
+    assert.ok(result.stdout.includes(expectedOutput));
+  }
+});
+
+test("repository release metadata satisfies the publish contract", async () => {
+  const sourcePackage = JSON.parse(
+    await readFile(
+      join(REPOSITORY_ROOT, "app/mcp-server/package.json"),
+      "utf8",
+    ),
+  );
+  const result = await verifyReleaseMetadata({ rootDir: REPOSITORY_ROOT });
+  assert.equal(result.version, sourcePackage.version);
+});
+
+test("release metadata requires dual-distributed dependency versions to match", async (t) => {
+  const rootDir = await createReleaseRoot(t);
+  const bundleComponentsPath = join(
+    rootDir,
+    "scripts/mcp-bundle-components.json",
+  );
+  const bundleComponents = JSON.parse(
+    await readFile(bundleComponentsPath, "utf8"),
+  );
+  await writeJson(
+    bundleComponentsPath,
+    Object.fromEntries(
+      Object.entries({ ...bundleComponents, chalk: "5.4.2" }).sort(
+        ([left], [right]) => left.localeCompare(right),
+      ),
+    ),
+  );
+  await assert.rejects(
+    verifyReleaseMetadata({ rootDir }),
+    /dual-distributed dependency chalk must match bundled version 5\.4\.2/,
+  );
+});
+
 test("release metadata accepts only stable Chrome-safe versions", async (t) => {
   const stableBoundaryRoot = await createReleaseRoot(t, {
     mcp: "65535.65535.65535",
@@ -719,104 +785,6 @@ test("npm publish refs must exactly match the package version tag", async (t) =>
   await assert.rejects(
     verifyNpmPublishRef({ rootDir, ref: "refs/tags/v1.2.4" }),
     /does not match package version/,
-  );
-});
-
-test("extension identity accepts only a canonical public DER key", () => {
-  assert.equal(
-    validateChromeExtensionPublicKey(TEST_EXTENSION_PUBLIC_KEY),
-    TEST_EXTENSION_PUBLIC_KEY,
-  );
-  assert.match(TEST_EXTENSION_ID, /^[a-p]{32}$/);
-  assert.equal(resolveChromeExtensionPublicKey({}), undefined);
-  assert.equal(
-    resolveChromeExtensionPublicKey(TEST_RELEASE_ENVIRONMENT),
-    TEST_EXTENSION_PUBLIC_KEY,
-  );
-
-  assert.throws(
-    () =>
-      resolveChromeExtensionPublicKey({
-        [EXTENSION_EXPECTED_ID_ENV]: TEST_EXTENSION_ID,
-        [REQUIRE_EXTENSION_PUBLIC_KEY_ENV]: "true",
-      }),
-    /is required for a formal release/,
-  );
-  assert.throws(
-    () =>
-      resolveChromeExtensionPublicKey({
-        [EXTENSION_PUBLIC_KEY_ENV]: TEST_EXTENSION_PUBLIC_KEY,
-        [REQUIRE_EXTENSION_PUBLIC_KEY_ENV]: "true",
-      }),
-    /CHROME_EXTENSION_EXPECTED_ID is required/,
-  );
-  assert.throws(
-    () =>
-      resolveChromeExtensionPublicKey({
-        [EXTENSION_EXPECTED_ID_ENV]: "a".repeat(32),
-        [EXTENSION_PUBLIC_KEY_ENV]: TEST_EXTENSION_PUBLIC_KEY,
-      }),
-    /does not derive the CHROME_EXTENSION_EXPECTED_ID identity/,
-  );
-  assert.throws(
-    () =>
-      resolveChromeExtensionPublicKey({
-        [EXTENSION_EXPECTED_ID_ENV]: "invalid",
-        [EXTENSION_PUBLIC_KEY_ENV]: TEST_EXTENSION_PUBLIC_KEY,
-      }),
-    /must be a 32-character Chrome extension ID/,
-  );
-  assert.throws(
-    () =>
-      resolveChromeExtensionPublicKey({
-        [LEGACY_EXTENSION_KEY_ENV]: TEST_EXTENSION_PUBLIC_KEY,
-      }),
-    /old name encouraged private-key use/,
-  );
-  assert.throws(
-    () =>
-      resolveChromeExtensionPublicKey({
-        [REQUIRE_EXTENSION_PUBLIC_KEY_ENV]: "sometimes",
-      }),
-    /must be true, false, 1, or 0/,
-  );
-  assert.throws(
-    () => validateChromeExtensionPublicKey("YOUR_PUBLIC_KEY_HERE"),
-    /private key, or a placeholder/,
-  );
-  assert.throws(
-    () =>
-      validateChromeExtensionPublicKey(
-        testPrivateKey.export({ format: "pem", type: "pkcs8" }),
-      ),
-    /never PEM text/,
-  );
-  assert.throws(
-    () =>
-      validateChromeExtensionPublicKey(
-        testPublicKey.export({ format: "pem", type: "spki" }),
-      ),
-    /never PEM text/,
-  );
-  assert.throws(
-    () => validateChromeExtensionPublicKey(TEST_PRIVATE_KEY_DER),
-    /SubjectPublicKeyInfo public key/,
-  );
-  assert.throws(
-    () => validateChromeExtensionPublicKey(TEST_PKCS1_PUBLIC_KEY),
-    /SubjectPublicKeyInfo public key/,
-  );
-  assert.throws(
-    () => validateChromeExtensionPublicKey(TEST_EC_PUBLIC_KEY),
-    /must contain an RSA public key/,
-  );
-  assert.throws(
-    () => validateChromeExtensionPublicKey("not+canonical=base64"),
-    /not canonical base64/,
-  );
-  assert.throws(
-    () => validateChromeExtensionPublicKey(`${TEST_EXTENSION_PUBLIC_KEY}\n`),
-    /without whitespace/,
   );
 });
 
@@ -894,14 +862,6 @@ test("release artifact CLI reports its extension verification mode", async (t) =
   const rootDir = await createReleaseRoot(t);
   await createArtifacts(rootDir, { skipExtensionBuild: true });
   const environment = { ...process.env };
-  for (const name of [
-    EXTENSION_EXPECTED_ID_ENV,
-    EXTENSION_PUBLIC_KEY_ENV,
-    LEGACY_EXTENSION_KEY_ENV,
-    REQUIRE_EXTENSION_PUBLIC_KEY_ENV,
-  ]) {
-    delete environment[name];
-  }
   const scriptPath = join(REPOSITORY_ROOT, "scripts/release-preflight.mjs");
 
   const defaultMode = spawnSync(
@@ -995,31 +955,6 @@ test("release artifact CLI rejects verification modes for other commands", () =>
     assert.notEqual(result.status, 0, arguments_.join(" "));
     assert.match(result.stderr, /is supported only by the artifacts command/);
   }
-});
-
-test("formal release artifacts bind the configured public key", async (t) => {
-  const rootDir = await createReleaseRoot(t);
-  const { artifactsDir } = await createArtifacts(rootDir, {
-    extensionKey: TEST_EXTENSION_PUBLIC_KEY,
-  });
-
-  const result = await verifyReleaseArtifacts({
-    rootDir,
-    artifactsDir,
-    environment: TEST_RELEASE_ENVIRONMENT,
-  });
-  assert.equal(result.extensionPublicKey, TEST_EXTENSION_PUBLIC_KEY);
-
-  const missingKeyRoot = await createReleaseRoot(t);
-  const missingKeyArtifacts = await createArtifacts(missingKeyRoot);
-  await assert.rejects(
-    verifyReleaseArtifacts({
-      rootDir: missingKeyRoot,
-      artifactsDir: missingKeyArtifacts.artifactsDir,
-      environment: TEST_RELEASE_ENVIRONMENT,
-    }),
-    /manifest public key does not match/,
-  );
 });
 
 test("release artifact verification fails closed", async (t) => {
@@ -1219,6 +1154,48 @@ test("release artifact verification fails closed", async (t) => {
 });
 
 test("release artifacts must contain runnable npm and extension payloads", async (t) => {
+  await t.test(
+    "when a dependency is intentionally both bundled and installed",
+    async (t) => {
+      const rootDir = await createReleaseRoot(t);
+      const bundleComponentsPath = join(
+        rootDir,
+        "scripts/mcp-bundle-components.json",
+      );
+      const bundleComponents = JSON.parse(
+        await readFile(bundleComponentsPath, "utf8"),
+      );
+      await writeJson(
+        bundleComponentsPath,
+        Object.fromEntries(
+          Object.entries({ ...bundleComponents, chalk: "5.4.1" }).sort(
+            ([left], [right]) => left.localeCompare(right),
+          ),
+        ),
+      );
+      const { artifactsDir } = await createArtifacts(rootDir, {
+        extraMcpEntries: {
+          "package/dist/runtime-peer.js": 'require("chalk");\n',
+        },
+      });
+      const result = await verifyReleaseArtifacts({ rootDir, artifactsDir });
+      assert.equal(result.version, VERSION);
+    },
+  );
+
+  await t.test("when a bundled-only dependency remains external", async (t) => {
+    const rootDir = await createReleaseRoot(t);
+    const { artifactsDir } = await createArtifacts(rootDir, {
+      extraMcpEntries: {
+        "package/dist/external-bundle.js": 'require("ajv");\n',
+      },
+    });
+    await assert.rejects(
+      verifyReleaseArtifacts({ rootDir, artifactsDir }),
+      /leaves a bundled-only dependency external/,
+    );
+  });
+
   await t.test(
     "when the published dependency closure is absent or drifts",
     async (t) => {
@@ -1515,11 +1492,7 @@ test("release workflow enforces structural publish contracts", async () => {
     default: false,
     type: "boolean",
   });
-  assert.deepEqual(workflow.env, {
-    CHROME_EXTENSION_PUBLIC_KEY: "${{ vars.CHROME_EXTENSION_PUBLIC_KEY }}",
-    CHROME_EXTENSION_EXPECTED_ID: "iehgbogeakiedihodennfcnigojnncag",
-    WEBPAGE_MCP_REQUIRE_EXTENSION_PUBLIC_KEY: "true",
-  });
+  assert.equal(workflow.env, undefined);
 
   const identity = workflowJob(workflow, "release-identity");
   const platformGate = workflowJob(workflow, "release-platform-gate");
@@ -1635,8 +1608,26 @@ test("release workflow enforces structural publish contracts", async () => {
   ]) {
     assert.equal(namedStep(platformGate, name).if, "matrix.enforce_coverage");
   }
+  assertStepOrder(platformGate, [
+    "Test release policies",
+    "Test workspace scripts",
+    "Test workspace packages",
+    "Build workspace",
+  ]);
   assert.equal(
-    namedStep(platformGate, "Test workspace").env.ENFORCE_COVERAGE,
+    namedStep(platformGate, "Test release policies").run,
+    "pnpm test:release",
+  );
+  assert.equal(
+    namedStep(platformGate, "Test workspace scripts").run,
+    "pnpm test:workspace",
+  );
+  assert.equal(
+    namedStep(platformGate, "Test workspace packages").run,
+    "pnpm -r --if-present test",
+  );
+  assert.equal(
+    namedStep(platformGate, "Test workspace packages").env.ENFORCE_COVERAGE,
     "${{ matrix.enforce_coverage && 'true' || 'false' }}",
   );
 
@@ -1713,6 +1704,27 @@ test("release workflow enforces structural publish contracts", async () => {
         "fetch-depth": 0,
       },
     );
+    assert.match(
+      namedStep(publishJob, "Setup pnpm for publish verification").uses,
+      /^pnpm\/action-setup@[a-f0-9]{40}$/,
+    );
+    assert.deepEqual(
+      namedStep(publishJob, "Setup pnpm for publish verification").with,
+      { run_install: false },
+    );
+    assert.deepEqual(
+      namedStep(publishJob, "Setup Node.js for publish verification").with,
+      { "node-version": 24, cache: "pnpm" },
+    );
+    const installVerificationDependencies = namedStep(
+      publishJob,
+      "Install publish verification dependencies",
+    );
+    assert.equal(
+      installVerificationDependencies.run,
+      "pnpm install --frozen-lockfile --ignore-scripts",
+    );
+    assert.equal(installVerificationDependencies.env, undefined);
     assert.deepEqual(
       namedStep(publishJob, "Download verified release artifacts").with,
       {
@@ -1726,7 +1738,10 @@ test("release workflow enforces structural publish contracts", async () => {
   assert.deepEqual(githubPublish.environment, { name: "github-release" });
   assert.deepEqual(githubPublish.permissions, { contents: "write" });
   assertStepOrder(githubPublish, [
+    "Setup pnpm for publish verification",
     "Setup Node.js for publish verification",
+    "Install publish verification dependencies",
+    "Download verified release artifacts",
     "Reverify release metadata and artifacts (archive-only; no build directory)",
     "Reverify release tag commit",
     "Publish GitHub Release",
@@ -1778,21 +1793,42 @@ test("release workflow enforces structural publish contracts", async () => {
     "id-token": "write",
   });
   assertStepOrder(npmPublish, [
+    "Setup pnpm for publish verification",
+    "Setup Node.js for publish verification",
+    "Install publish verification dependencies",
+    "Download verified release artifacts",
     "Reverify npm publish ref",
     "Reverify release metadata and artifacts (archive-only; no build directory)",
-    "Setup Node.js for npm publish",
-    "Ensure NPM token is configured",
     "Reverify release tag commit",
-    "Publish package",
+    "Publish package with npm Trusted Publishing",
   ]);
   const npmSteps = workflowSteps(npmPublish);
   const npmTagCheckIndex = npmSteps.findIndex(
     (step) => step.name === "Reverify release tag commit",
   );
-  assert.equal(npmSteps[npmTagCheckIndex + 1].name, "Publish package");
+  assert.equal(
+    npmSteps[npmTagCheckIndex + 1].name,
+    "Publish package with npm Trusted Publishing",
+  );
   assert.equal(
     namedStep(npmPublish, "Reverify npm publish ref").run,
     'node scripts/release-preflight.mjs npm-publish --ref "$GITHUB_REF"',
+  );
+  for (const verificationStepName of [
+    "Install publish verification dependencies",
+    "Reverify npm publish ref",
+    "Reverify release metadata and artifacts (archive-only; no build directory)",
+  ]) {
+    const verificationEnv =
+      namedStep(npmPublish, verificationStepName).env ?? {};
+    assert.equal(verificationEnv.NODE_AUTH_TOKEN, undefined);
+    assert.equal(verificationEnv.NPM_AUTH_TOKEN, undefined);
+  }
+  assert.equal(
+    namedStep(npmPublish, "Setup Node.js for publish verification").with[
+      "registry-url"
+    ],
+    undefined,
   );
   const npmTagCheck = namedStep(npmPublish, "Reverify release tag commit");
   assert.equal(
@@ -1803,14 +1839,26 @@ test("release workflow enforces structural publish contracts", async () => {
     npmTagCheck.run,
     'node scripts/verify-release-tag-sha.mjs --tag "$GITHUB_REF_NAME" --expected-sha "$EXPECTED_RELEASE_SHA"',
   );
-  const npmMutation = namedStep(npmPublish, "Publish package");
+  const npmMutation = namedStep(
+    npmPublish,
+    "Publish package with npm Trusted Publishing",
+  );
   assert.ok(
-    npmMutation.run.includes("--provenance --access public --tag latest"),
+    npmMutation.run.includes(
+      "--access public --tag latest --registry=https://registry.npmjs.org",
+    ),
   );
-  assert.equal(
-    npmMutation.env.NODE_AUTH_TOKEN,
-    "${{ secrets.NPM_AUTH_TOKEN }}",
+  assert.equal(npmMutation.env, undefined);
+  assert.ok(
+    !npmSteps.some((step) => step.name === "Setup Node.js for npm publish"),
   );
+  assert.ok(
+    !npmSteps.some((step) => step.name === "Ensure NPM token is configured"),
+  );
+  const serializedNpmPublish = JSON.stringify(npmPublish);
+  assert.ok(!serializedNpmPublish.includes("NPM_AUTH_TOKEN"));
+  assert.ok(!serializedNpmPublish.includes("NODE_AUTH_TOKEN"));
+  assert.ok(!serializedNpmPublish.includes("secrets.NPM"));
 
   assert.ok(
     !actionReferences({ jobs: { build } }).some((reference) =>
@@ -1818,6 +1866,15 @@ test("release workflow enforces structural publish contracts", async () => {
     ),
   );
   assert.ok(!joinedRunScripts(build).includes("npm publish"));
+});
+test("Windows CI verifies native wrapper output after building", async () => {
+  const workflow = await readYaml(".github/workflows/ci.yml");
+  const windows = workflowJob(workflow, "verify-windows");
+  assert.equal(
+    namedStep(windows, "Verify native host wrapper handshake").run,
+    "node scripts/verify-native-host-wrapper.mjs",
+  );
+  assertStepOrder(windows, ["Build", "Verify native host wrapper handshake"]);
 });
 test("release native wrapper smoke exercises the platform process boundary", async () => {
   const source = await readFile(
@@ -1833,6 +1890,10 @@ test("release native wrapper smoke exercises the platform process boundary", asy
   assert.match(source, /response\.type === "pong_to_extension"/);
   assert.match(source, /WEBPAGE_MCP_NODE_PATH: process\.execPath/);
   assert.match(source, /WEBPAGE_MCP_NATIVE_SOCKET: socketPath\(smokeRoot\)/);
+  assert.match(
+    source,
+    /windowsVerbatimArguments: process\.platform === "win32"/,
+  );
   assert.match(source, /contents withheld/);
   assert.doesNotMatch(source, /stderr\.(?:subarray|toString)/);
 });
@@ -2087,6 +2148,11 @@ test("dependency security gates encode reviewed commands structurally", async ()
     browserNativeHandshake,
     "Verify real Chrome Native Messaging handshake",
   ).run;
+  assert.ok(
+    browserNativeRun.includes(
+      'export WEBPAGE_MCP_CHROME_USER_DATA_DIR="$HOME/.config/google-chrome-for-testing"',
+    ),
+  );
   assert.ok(browserNativeRun.includes('--extension-id "$SMOKE_EXTENSION_ID"'));
   assert.ok(
     browserNativeRun.includes(

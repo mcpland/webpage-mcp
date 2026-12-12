@@ -177,3 +177,52 @@ export function boundCaptureResult<T extends { requests: unknown[] }>(
   }
   return bounded;
 }
+
+/**
+ * A capture that opened its page itself starts before the page has a title;
+ * read the title from the live tab when the capture ends (no-op if it closed).
+ */
+export async function fillMissingCaptureTabTitle(
+  tabId: number,
+  data: { tabTitle?: string },
+): Promise<void> {
+  if (data.tabTitle) return;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab?.title && /^https?:\/\//i.test(String(tab.url || ''))) {
+      data.tabTitle = truncateUtf8(tab.title, 1_024);
+    }
+  } catch {
+    // The tab is gone; keep the empty title.
+  }
+}
+
+/**
+ * Whether the debugger can attach to the tab's current page before it is
+ * navigated elsewhere (chrome:// and similar pages refuse attachment).
+ */
+export function canAttachBeforeNavigation(url: string | undefined): boolean {
+  const value = String(url || '');
+  if (!/^(https?:\/\/|about:blank(?:[?#]|$))/i.test(value)) return false;
+  return (
+    !value.startsWith('https://chrome.google.com/webstore') &&
+    !value.startsWith('https://chromewebstore.google.com') &&
+    !value.startsWith('https://microsoftedge.microsoft.com/')
+  );
+}
+
+/**
+ * A tab opened (or emptied) for a capture waits on about:blank until the
+ * capture listens. If starting the capture fails, load the requested page
+ * anyway instead of leaving the tab blank, unless the user already navigated
+ * it elsewhere.
+ */
+export async function loadIfStillBlank(tabId: number, url: string): Promise<void> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const current = (tab as chrome.tabs.Tab & { pendingUrl?: string }).pendingUrl || tab.url;
+    if (current === 'about:blank') await chrome.tabs.update(tabId, { url });
+  } catch {
+    // The tab may have closed; the capture failure is what gets reported.
+  }
+}

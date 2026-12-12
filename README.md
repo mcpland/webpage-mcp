@@ -25,17 +25,24 @@
 ## How It Works
 
 ```
-┌──────────┐     MCP stdio    ┌───────────────┐
-│ AI Client├─────────────────►│   MCP Server  │
-└──────────┘                  └───────┬───────┘
-       Native Messaging stdin/stdout  │
-                                      │
-┌─────────────┐  Chrome APIs ┌────────▼───────┐
-│ Your Webpage│◄─────────────┤  MCP Connector │
-└─────────────┘   DevTools   └────────────────┘
+┌──────────────┐  MCP stdio (default)    ┌────────────────────┐
+│ Local Client ├────────────────────────►│ webpage-mcp-stdio  │──┐
+└──────────────┘                         └────────────────────┘  │
+                                                                 ├─ authenticated local IPC
+┌──────────────┐  Streamable HTTP        ┌────────────────────┐  │
+│ HTTP Client  ├────── (opt-in) ────────►│ webpage-mcp-server │──┘
+└──────────────┘   local or remote       └────────────────────┘
+                                                      │
+                                            Chrome Native Messaging
+                                                      │
+┌─────────────┐       Chrome APIs          ┌──────────▼───────┐
+│ Your Webpage│◄───────────────────────────┤  MCP Connector   │
+└─────────────┘        DevTools            └──────────────────┘
 ```
 
-The **Webpage MCP Connector** (Chrome extension) exposes real browser capabilities as MCP tools. The **MCP Server** bridges AI clients and the connector using Chrome [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). MCP clients connect over stdio only (no localhost HTTP transport).
+The **Webpage MCP Connector** (Chrome extension) exposes real browser capabilities as MCP tools. The **MCP Server** bridges AI clients and the connector using Chrome [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Local clients use stdio by default. An optional Streamable HTTP gateway can serve an explicitly authorized local HTTP client or a remote MCP client; it is never started automatically.
+
+When the HTTP gateway is not running, the original stdio → authenticated local IPC → Native Messaging path is unchanged and no TCP port is opened. See [Streamable HTTP MCP Access](docs/REMOTE_MCP.md) for the complete local-loopback and remote setup, lifecycle, and security boundaries.
 
 Webpage MCP is best understood as a browser-native workflow layer for Chrome, not just a page-control bridge. Recent Chrome releases have made [Chrome DevTools MCP capable of connecting to active browser sessions](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session), which makes protocol-level control of existing tabs much easier. Webpage MCP complements that model by focusing on what DevTools MCP does not try to be: Chrome extension APIs, saved workflows, in-browser operator UI, semantic cross-tab memory, and page-to-code editing flows.
 
@@ -44,11 +51,11 @@ Webpage MCP is best understood as a browser-native workflow layer for Chrome, no
 [Read the full Webpage MCP Privacy Policy](PRIVACY.md) before connecting an MCP
 client, enabling Agent features, or using the extension on sensitive pages.
 
-Webpage MCP has no hosted Webpage MCP relay: the extension-to-native-host bridge and MCP transport stay on the local machine. That local transport boundary does **not** mean all data processed through the product always stays local. Browser content can leave the machine when a connected AI client, a configured Agent engine, a browser/network tool, or the semantic-model downloader contacts an external service.
+Webpage MCP has no hosted Webpage MCP relay. The extension-to-native-host bridge and authenticated internal IPC stay on the local machine, and the default stdio MCP transport is local. If you explicitly start the Streamable HTTP gateway, a loopback client keeps that MCP transport on the same machine, while a remote client sends browser tool requests and results across the configured network path. That transport boundary does **not** mean all data processed through the product always stays local. Browser content can leave the machine when a remote MCP client, a connected local AI client, a configured Agent engine, a browser/network tool, or the semantic-model downloader contacts an external service.
 
 | Surface                                                 | Data that may be processed                                                                                                   | Destination and trigger                                                                                                                                                                                                                                                |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MCP browser tools                                       | Page text, accessibility data, screenshots, console/network data, history, bookmarks, files, and tool results                | Sent over the local bridge to the connected MCP client when a tool is invoked. The client may then send that data to its configured model provider under that provider's retention and privacy terms.                                                                  |
+| MCP browser tools                                       | Page text, accessibility data, screenshots, console/network data, history, bookmarks, files, and tool results                | Sent over the default local stdio bridge or the operator-enabled local/remote HTTP gateway to the connected MCP client when a tool is invoked. The client may then send that data to its configured model provider under that provider's retention and privacy terms.  |
 | Quick Panel and Web Editor Agent                        | The instruction plus relevant page URL, selected text, element metadata, screenshots/attachments, or structured edit context | Passed through the native host to the user-selected Claude or Codex engine when the user starts an Agent action. Those engines may call Anthropic, OpenAI, or a configured compatible endpoint; their own authentication, network, and retention policies apply.       |
 | Semantic search                                         | Indexed tab text and generated embeddings                                                                                    | Inference and the vector index run locally. On first use, pinned model artifacts are downloaded from Hugging Face and cached after size and SHA-256 verification; tab content is not uploaded to Hugging Face for embedding inference.                                 |
 | Navigation, requests, workflows, uploads, and downloads | URLs, request bodies, files, cookies available to the browser context, and workflow inputs                                   | Sent to the requested website or endpoint when the corresponding tool/workflow runs. These operations can have real external side effects.                                                                                                                             |
@@ -69,8 +76,8 @@ The extension requests broad capabilities including `<all_urls>`, `history`, `bo
 | ----------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | :grinning:              | **Chatbot/Model Agnostic**    | Let any LLM, chatbot client, or agent automate your browser                                                                              |
 | :star:                  | **Use Your Original Browser** | Seamlessly integrate with your existing browser environment (configs, login states, etc.)                                                |
-| :computer:              | **Local Bridge and Storage**  | Native/stdio transport and product-owned state stay local; configured AI providers and explicit network tools remain external data flows |
-| :electric_plug:         | **Native Stdio Transport**    | Native Messaging + stdio only (no localhost HTTP port)                                                                                   |
+| :computer:              | **Local Bridge and Storage**  | Native Messaging, internal IPC, and product-owned state stay local; configured clients/providers and network tools remain external flows |
+| :electric_plug:         | **Local + Remote Transports** | Local MCP stdio by default; optional authenticated Streamable HTTP gateway for explicitly configured local or remote HTTP clients        |
 | :racing_car:            | **Cross-Tab**                 | Cross-tab context support                                                                                                                |
 | :control_knobs:         | **Workflow Runtime**          | Record, publish, trigger, and replay flows; expose saved browser workflows as MCP tools                                                  |
 | :speech_balloon:        | **In-Browser Agent UX**       | Built-in sidepanel, Quick Panel, element picker, and workflow views keep the agent inside Chrome                                         |
@@ -179,6 +186,25 @@ The Chrome extension and the `webpage-mcp` npm package are built and released fr
 
 We aim to keep nearby versions compatible. If you run into connection, protocol, or tool behavior issues, first make sure the Chrome extension and the MCP npm package use the same version for the best compatibility.
 
+#### Upgrading from 0.10.2 to 0.11.0
+
+- **Screenshots.** `chrome_screenshot` now returns an inline MCP image by default. For a PNG in Downloads, pass `{ "storeBase64": false, "savePng": true }`. For inline captures, read `data` and `mimeType` from the `image` content block. This also applies to the `screenshot` and `zoom` actions of `chrome_computer`.
+- **Keyboard and forms.** `chrome_computer` reports an error for unknown key names. Use `action: "type"` for literal text. With `action: "fill_form"`, inspect `results` for each field. A partial fill sets the payload's `success` to `false`; if every field fails, the MCP result also sets `isError` to `true`.
+- **Navigation and frame references.** `chrome_navigate` waits for the page to load by default. Pass `waitUntil: "commit"` to resume when navigation commits. Pass references from `chrome_read_page` back verbatim, including iframe prefixes such as `f5:ref_3`.
+
+During a staggered rollout, the installed extension determines the screenshot format. Returning a snapshot with `chrome_navigate` also requires the updated extension. A client supporting both screenshot formats can request `storeBase64: true` and read either response.
+
+```js
+const result = await client.callTool({
+  name: "chrome_screenshot",
+  arguments: { storeBase64: true },
+});
+const text = result.content.find((block) => block.type === "text");
+if (result.isError) throw new Error(text?.text ?? "Screenshot failed");
+const image = result.content.find((block) => block.type === "image");
+const base64 = image?.data ?? JSON.parse(text.text).base64Data;
+```
+
 ### Build From Source (Developers)
 
 <details>
@@ -246,9 +272,21 @@ Open Chrome and click the extension icon — it should show a connected status.
 
 ## Configuration
 
-### Connecting AI Clients
+### Choose an MCP Transport
 
-Use stdio transport via `npx`:
+| Situation                                                    | Recommended setup                                 |
+| ------------------------------------------------------------ | ------------------------------------------------- |
+| MCP client and Chrome run on the same computer               | Published `webpage-mcp-stdio` entry               |
+| A same-computer client specifically requires Streamable HTTP | Loopback `webpage-mcp-server` on `127.0.0.1`      |
+| MCP client runs on another trusted computer                  | HTTPS or a private tunnel to `webpage-mcp-server` |
+
+The stdio transport remains the recommended local setup. The HTTP gateway is an opt-in process that
+must already be running before a URL-based MCP client connects. See
+[Streamable HTTP MCP Access](docs/REMOTE_MCP.md) for the complete macOS, Linux, and Windows guide.
+
+### Published Package: Local stdio (Recommended)
+
+Use the published stdio entry through `npx`:
 
 ```json
 {
@@ -261,15 +299,7 @@ Use stdio transport via `npx`:
 }
 ```
 
-### Claude Desktop Configuration
-
-Add to your Claude Desktop MCP config (`claude_desktop_config.json`) — use the same `npx` stdio config above.
-
-### Codex Configuration
-
-Codex stores MCP configuration in `~/.codex/config.toml` by default. You can also use a project-local `.codex/config.toml` when the server should only be enabled for one repository.
-
-Add `webpage-mcp` with a `[mcp_servers.<server-name>]` TOML table:
+For Codex, the equivalent `~/.codex/config.toml` entry is:
 
 ```toml
 [mcp_servers."webpage-mcp"]
@@ -277,17 +307,135 @@ command = "npx"
 args = ["-y", "-p", "webpage-mcp@latest", "webpage-mcp-stdio"]
 ```
 
-`command` is required. `args` is optional and should be an array when used.
-
-You can also add it with Codex CLI:
+Or add it with the Codex CLI:
 
 ```bash
 codex mcp add webpage-mcp -- npx -y -p webpage-mcp@latest webpage-mcp-stdio
 ```
 
-After adding the server, restart Codex if needed and use `/mcp` in the Codex TUI to confirm `webpage-mcp` is enabled.
+Claude Desktop uses the same `command` and `args` values in `claude_desktop_config.json`. This setup
+does not start an HTTP listener or open a TCP port.
 
-### Local Absolute Path (Dev)
+#### Choosing Which Tools Are Exposed
+
+Every listed tool's schema is sent to the model on each request. Set `WEBPAGE_MCP_TOOLSET` in the
+MCP client's `env` to expose fewer tools:
+
+```json
+{
+  "mcpServers": {
+    "webpage-mcp": {
+      "command": "npx",
+      "args": ["-y", "-p", "webpage-mcp@latest", "webpage-mcp-stdio"],
+      "env": { "WEBPAGE_MCP_TOOLSET": "core" }
+    }
+  }
+}
+```
+
+| Value           | Exposes                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `all` (default) | Every tool                                                                                                                                                                                             |
+| `core`          | Everyday browsing: tabs, `chrome_navigate`, `chrome_read_page`, `chrome_get_web_content`, `chrome_screenshot`, `chrome_computer`, click / fill / keyboard, `chrome_handle_dialog`, `chrome_javascript` |
+| `browser`       | All browser tools, without the workflow / record-replay tools                                                                                                                                          |
+| `workflow`      | Workflow and record-replay tools, including `workflow_run`                                                                                                                                             |
+
+Combine entries with commas and add single tools by name (`core,chrome_console`); prefix an entry
+with `-` to remove it (`all,-workflow` or just `-chrome_gif_recorder`). Calls to tools outside the
+set are refused. The setting is read by `webpage-mcp-stdio` or `webpage-mcp-server`, the process
+your MCP client starts, not by the native host.
+
+### Optional Streamable HTTP (Local or Remote)
+
+`webpage-mcp-server` exposes the same Chrome/native bridge through authenticated Streamable HTTP. It
+is useful when a client requires HTTP or runs on another computer. Published-package users do not
+need to clone or build this repository.
+
+#### Same-Computer Loopback Quick Start
+
+On macOS or Linux, create a persistent private bearer-token file:
+
+```bash
+install -d -m 700 "$HOME/.config/webpage-mcp"
+(umask 077 && openssl rand -base64 32 > "$HOME/.config/webpage-mcp/remote-token")
+```
+
+Start the gateway on the same computer as Chrome and keep the process running:
+
+```bash
+npx -y -p webpage-mcp@latest webpage-mcp-server \
+  --host 127.0.0.1 \
+  --port 12306 \
+  --token-file "$HOME/.config/webpage-mcp/remote-token"
+```
+
+In the terminal that will launch Codex, load the same token:
+
+```bash
+export WEBPAGE_MCP_REMOTE_TOKEN="$(
+  tr -d '\r\n' < "$HOME/.config/webpage-mcp/remote-token"
+)"
+```
+
+Configure Codex to connect directly to the already-running HTTP gateway:
+
+```toml
+[mcp_servers."webpage-mcp-http"]
+url = "http://127.0.0.1:12306/mcp"
+bearer_token_env_var = "WEBPAGE_MCP_REMOTE_TOKEN"
+tool_timeout_sec = 120
+```
+
+Before starting Codex, verify both the listener and Chrome bridge:
+
+```bash
+curl --fail http://127.0.0.1:12306/healthz
+curl --fail \
+  -H "Authorization: Bearer ${WEBPAGE_MCP_REMOTE_TOKEN}" \
+  http://127.0.0.1:12306/readyz
+```
+
+`/healthz` checks the HTTP process; `/readyz` also checks the Connector/native-host path. A Codex
+`url` entry does not launch `webpage-mcp-server`. Start the gateway separately for every session, or
+manage it with an operator-controlled service manager.
+
+For one MCP client, normally enable either its stdio entry or its HTTP entry so the Webpage MCP tools
+do not appear twice. The transports may remain active simultaneously for different clients.
+
+Windows PowerShell token creation/loading, non-Codex clients, local source builds, process lifecycle,
+and troubleshooting are documented in [Streamable HTTP MCP Access](docs/REMOTE_MCP.md).
+
+#### Private-Network or Remote Access
+
+Do not expose the loopback command by merely changing its bind address. A non-loopback listener
+requires a bearer token, an allowed `Host`, and TLS unless plaintext is explicitly acknowledged. A
+direct TLS example is:
+
+```bash
+npx -y -p webpage-mcp@latest webpage-mcp-server \
+  --host 0.0.0.0 \
+  --allowed-host mcp-host.example.internal \
+  --token-file "$HOME/.config/webpage-mcp/remote-token" \
+  --tls-cert /path/to/fullchain.pem \
+  --tls-key /path/to/private-key.pem
+```
+
+Configure Codex on the remote client with the externally reachable URL:
+
+```toml
+[mcp_servers."webpage-mcp-http"]
+url = "https://mcp-host.example.internal:12306/mcp"
+bearer_token_env_var = "WEBPAGE_MCP_REMOTE_TOKEN"
+tool_timeout_sec = 120
+```
+
+Transfer the token to the client through a secure channel and set `WEBPAGE_MCP_REMOTE_TOKEN` in the
+Codex process environment. Do not put the token in the URL. Read
+[Streamable HTTP MCP Access](docs/REMOTE_MCP.md) before binding outside loopback; it covers direct
+TLS, reverse proxies, VPN/tunnel deployment, Host/Origin checks, firewall boundaries, probes, and
+failure recovery.
+
+### Local Absolute Path (Developers)
 
 <details>
 <summary><strong>Click to expand</strong></summary>
@@ -318,9 +466,13 @@ Important:
 
 ### Notes
 
-- The current architecture is fully native/stdio and does not expose localhost MCP/agent HTTP endpoints.
-- Multiple instances are identified by `instanceId`; data transport is native/stdio only.
+- Native Messaging and the authenticated local IPC bridge remain required for both MCP transports.
+- `webpage-mcp-stdio` is the default local transport. `webpage-mcp-server` opens the optional HTTP listener only when you run it explicitly.
+- Multiple Connector instances are identified by `instanceId`; both gateways route through the same native host.
 - For `npx` usage, keep `-p webpage-mcp@latest` in args so `webpage-mcp-stdio` resolves as the executed bin.
+- After an npm upgrade, reconnect the extension's Native connection or fully restart Chrome if the
+  HTTP `/readyz` probe fails; an already-running Native Host does not hot-reload refreshed runtime
+  files.
 
 ---
 
@@ -346,7 +498,7 @@ Important:
 | `chrome_bookmark_add`              | Add a new bookmark                                                                        |
 | `chrome_bookmark_delete`           | Delete a bookmark                                                                         |
 | `chrome_switch_tab`                | Switch to a specific tab                                                                  |
-| `chrome_close_tabs`                | Close one or more tabs                                                                    |
+| `chrome_close_tabs`                | Close tabs by ID, exact URL, or explicit HTTP(S) Chrome match pattern                     |
 | `chrome_upload_file`               | Upload files to web forms via CDP                                                         |
 | `chrome_handle_dialog`             | Handle JavaScript dialogs (alert/confirm/prompt)                                          |
 | `chrome_handle_download`           | Wait for and retrieve download details                                                    |
@@ -355,6 +507,8 @@ Important:
 | `performance_start_trace`          | Start a performance trace recording                                                       |
 | `performance_stop_trace`           | Stop the active performance trace                                                         |
 | `performance_analyze_insight`      | Get a lightweight summary of the last recorded trace                                      |
+
+For `chrome_close_tabs` and recorded `closeTab` steps, `url` matches the full address, including the query and fragment. To migrate a saved workflow that intentionally closed several pages by URL prefix, use an explicit match pattern such as `"urlPattern": "https://example.com/reports/*"`.
 
 ## Additional Capabilities
 
@@ -416,6 +570,21 @@ cd app/chrome-extension && pnpm test
 cd app/mcp-server && pnpm test
 ```
 
+The browser e2e suite drives the built extension and MCP server through real tool calls in Chrome
+for Testing (branded Chrome ignores `--load-extension`) against local fixture pages. It runs in an
+isolated temp profile, HOME and native host socket, so your own Chrome and `~/.webpage-mcp` are
+untouched:
+
+```bash
+pnpm build:shared && pnpm build:mcp && pnpm build:extension
+WEBPAGE_MCP_CHROME_BINARY=/path/to/chrome-for-testing pnpm test:e2e:browser
+# A subset, with the browser visible: ... pnpm test:e2e:browser dialogs iframe-refs --headful
+```
+
+To compare control of **already-open Chrome tabs**, run `pnpm bench:existing-chrome` with the
+same Chrome for Testing binary. The [benchmark guide and 0.11.0 results](docs/benchmarks/existing-chrome.md)
+cover released artifacts, the Chrome DevTools MCP adapter, the independent page checks and per-task metrics.
+
 ### Linting & Formatting
 
 ```bash
@@ -427,35 +596,24 @@ pnpm typecheck     # TypeScript type checking
 
 ### Dependency License Inventory
 
-`pnpm legal:check` verifies the committed, full production npm closures against
-the frozen pnpm graph and lockfile without using the network. It also checks
-locally available package metadata and license evidence, the exact Cargo notice
-closure, and the reviewed legal-file digests.
+`pnpm legal:check` verifies the committed, full production npm closures against the frozen pnpm graph and lockfile without using the network. It also checks locally available package metadata and license evidence, the exact Cargo notice closure, and the reviewed legal-file digests.
 
-After an intentional dependency or lockfile change, refresh the inventories
-with `node scripts/legal-notices.mjs refresh`. Refresh downloads registry
-tarballs without running dependency lifecycle scripts and accepts evidence only
-after the complete tarball matches the lockfile SHA-512 integrity. Review the
-resulting `THIRD_PARTY_COMPONENTS.json` files and notice changes before
-committing them.
+After an intentional dependency or lockfile change, refresh the inventories with `node scripts/legal-notices.mjs refresh`. Refresh downloads registry tarballs without running dependency lifecycle scripts and accepts evidence only after the complete tarball matches the lockfile SHA-512 integrity. Review the resulting `THIRD_PARTY_COMPONENTS.json` files and notice changes before committing them.
 
-The machine-readable inventories describe production install/build inputs;
-they do not assert that every component is emitted into a bundle. The release
-artifacts include those inventories byte-for-byte. Human-readable
-`THIRD_PARTY_NOTICES.md` files summarize distribution boundaries, while the
-extension's `THIRD_PARTY_LICENSES.txt` covers emitted or vendored code and its
-attributions.
+The machine-readable inventories describe production install/build inputs; they do not assert that every component is emitted into a bundle. The release artifacts include those inventories byte-for-byte. Human-readable `THIRD_PARTY_NOTICES.md` files summarize distribution boundaries, while the extension's `THIRD_PARTY_LICENSES.txt` covers emitted or vendored code and its attributions.
 
 ---
 
 ## CLI Reference
 
-| Command           | Description                                     |
-| ----------------- | ----------------------------------------------- |
-| `register`        | Register the Native Messaging host manifest     |
-| `fix-permissions` | Fix execution permissions for native host files |
-| `doctor`          | Diagnose installation and environment issues    |
-| `report`          | Export a diagnostic report for troubleshooting  |
+| Command                         | Description                                                   |
+| ------------------------------- | ------------------------------------------------------------- |
+| `register`                      | Register the Native Messaging host manifest                   |
+| `fix-permissions`               | Fix execution permissions for native host files               |
+| `doctor`                        | Diagnose installation and environment issues                  |
+| `report`                        | Export a diagnostic report for troubleshooting                |
+| `webpage-mcp-server` subcommand | Start the optional Streamable HTTP gateway (`serve` is alias) |
+| standalone `webpage-mcp-server` | Start the same gateway through the package's dedicated bin    |
 
 ### Register Options
 
@@ -494,7 +652,7 @@ The extension popup and welcome page can generate this command automatically usi
 | Extension framework | [WXT](https://wxt.dev/) (Vite-based)       |
 | Extension UI        | React 18 + TailwindCSS v4                  |
 | Flow builder        | @xyflow/react (ReactFlow)                  |
-| MCP server          | Node.js Native Messaging + local IPC       |
+| MCP server          | Node.js stdio/Streamable HTTP + local IPC  |
 | MCP SDK             | @modelcontextprotocol/sdk                  |
 | Agent SDK           | @anthropic-ai/claude-agent-sdk             |
 | Database            | SQLite (better-sqlite3 + drizzle-orm)      |
@@ -524,7 +682,8 @@ The extension popup and welcome page can generate this command automatically usi
 
 1. Ensure Chrome is open and the extension is enabled
 2. Ensure native host is connected (`npx -y webpage-mcp@latest doctor`)
-3. Use npx stdio config in your MCP client (`command: "npx"`, `args: ["-y", "-p", "webpage-mcp@latest", "webpage-mcp-stdio"]`)
+3. For local clients, use npx stdio config (`command: "npx"`, `args: ["-y", "-p", "webpage-mcp@latest", "webpage-mcp-stdio"]`)
+4. For HTTP clients, verify authenticated `/readyz`, the `/mcp` suffix, and bearer header. For non-loopback clients, also verify the Host allowlist, TLS trust, and firewall; see [Streamable HTTP MCP Access](docs/REMOTE_MCP.md)
 
 </details>
 
@@ -551,11 +710,7 @@ npx -y webpage-mcp@latest doctor --fix     # Auto-fix common issues
 
 ## CI/CD
 
-Chrome Web Store submission and rollout are manual external steps. Before every
-upload, review submission, or rollout, complete the
-[Chrome Web Store release and privacy checklist](docs/CHROME_WEB_STORE_RELEASE.md);
-the repository workflow does not validate Developer Dashboard fields or the
-live store listing.
+Chrome Web Store submission and rollout are manual external steps. Before every upload, review submission, or rollout, complete the [Chrome Web Store release and privacy checklist](docs/CHROME_WEB_STORE_RELEASE.md); the repository workflow does not validate Developer Dashboard fields or the live store listing.
 
 <details>
 <summary><strong>GitHub Actions workflows</strong></summary>
@@ -563,69 +718,35 @@ live store listing.
 **`ci.yml`**
 
 - Trigger: pushes and pull requests on `main`/`develop`
-- Runs: frozen install, production npm and Rust advisory gates, lint,
-  typecheck (mcp/shared + extension), tests, build
+- Runs: frozen install, production npm and Rust advisory gates, lint, typecheck (mcp/shared + extension), tests, build
 
 **`dependency-security.yml`**
 
 - Trigger: daily at 04:17 UTC and manual dispatch
-- Audits the committed production pnpm and Cargo lockfile graphs without
-  installing project dependencies or executing dependency lifecycle scripts
-- Uses the same fail-closed npm and Rust advisory checks as CI and release, so
-  newly disclosed advisories are detected even when source code is unchanged
+- Audits the committed production pnpm and Cargo lockfile graphs without installing project dependencies or executing dependency lifecycle scripts
+- Uses the same fail-closed npm and Rust advisory checks as CI and release, so newly disclosed advisories are detected even when source code is unchanged
 
-The Rust gate installs the Linux x64 musl `cargo-deny` binary described by
-`scripts/cargo-deny-tool.json`. The installer accepts only GitHub's fixed HTTPS
-release-asset redirect, streams into a bounded temporary file, verifies both
-the archive and extracted executable by exact byte count and SHA-256, installs
-mode `0755` atomically, and probes the pinned version through an absolute path.
-The workflow first validates the Cargo graph with `cargo metadata --locked`,
-then runs `cargo-deny` without its `--locked`/`--offline` flags so the RustSec
-database is refreshed on every gate; download, refresh, and scan failures remain
-fatal.
+The Rust gate installs the Linux x64 musl `cargo-deny` binary described by `scripts/cargo-deny-tool.json`. The installer accepts only GitHub's fixed HTTPS release-asset redirect, streams into a bounded temporary file, verifies both the archive and extracted executable by exact byte count and SHA-256, installs mode `0755` atomically, and probes the pinned version through an absolute path. The workflow first validates the Cargo graph with `cargo metadata --locked`, then runs `cargo-deny` without its `--locked`/`--offline` flags so the RustSec database is refreshed on every gate; download, refresh, and scan failures remain fatal.
 
-WASM rebuild gates apply the same byte-verification pipeline to the official
-Linux x64 musl `wasm-pack` release described by `scripts/wasm-pack-tool.json`.
-Both its archive and extracted executable are size- and SHA-256-pinned, and the
-artifact builder invokes that verified executable by absolute path. Exact WASM
-byte reproducibility is a Linux x64 contract enforced by `artifacts.json`;
-other hosts can verify the committed portable runtime with
-`pnpm verify:wasm:runtime`.
+WASM rebuild gates apply the same byte-verification pipeline to the official Linux x64 musl `wasm-pack` release described by `scripts/wasm-pack-tool.json`. Both its archive and extracted executable are size- and SHA-256-pinned, and the artifact builder invokes that verified executable by absolute path. Exact WASM byte reproducibility is a Linux x64 contract enforced by `artifacts.json`; other hosts can verify the committed portable runtime with `pnpm verify:wasm:runtime`.
 
-Dependabot checks GitHub Actions, the root pnpm workspace, and the Rust/WASM
-crate weekly. Live advisory databases can make an unchanged commit fail a
-subsequent CI or release run; resolve or explicitly review the advisory rather
-than weakening the gate.
+Dependabot checks GitHub Actions, the root pnpm workspace, and the Rust/WASM crate weekly. Live advisory databases can make an unchanged commit fail a subsequent CI or release run; resolve or explicitly review the advisory rather than weakening the gate.
 
 **`release.yml`**
 
-- Trigger: tag push `v*` and manual dispatch. A branch dispatch with
-  `publish_npm=false` remains available as a build-only release dry run.
-- Before artifact construction, the workflow binds the event to one immutable
-  commit SHA and requires Linux, Windows, and macOS gates on that exact commit.
-  Every gate performs a frozen workspace install, typechecks, tests, builds,
-  and exchanges a native-message ping/pong through the built platform wrapper.
-  Production npm and Rust advisory checks and coverage are collected only by
-  the Linux gate rather than repeated on all three operating systems.
+- Trigger: tag push `v*` and manual dispatch. A branch dispatch with `publish_npm=false` remains available as a build-only release dry run.
+- Before artifact construction, the workflow binds the event to one immutable commit SHA and requires Linux, Windows, and macOS gates on that exact commit. Every gate performs a frozen workspace install, typechecks, tests, builds, and exchanges a native-message ping/pong through the built platform wrapper. Production npm and Rust advisory checks and coverage are collected only by the Linux gate rather than repeated on all three operating systems.
 - Unified releases accept stable `x.y.z` versions only. Prerelease (`-rc.1`, `-beta.1`) and build-metadata (`+build.1`) versions are rejected before any artifact or publish step because Chrome's update version is numeric and must stay aligned with the npm package version.
 - Builds release assets:
   - Chrome extension zip (`app/chrome-extension/.output/webpage-mcp-connector-<version>-chrome-extension.zip`)
   - MCP server npm tarball (`.tgz`)
   - `SHA256SUMS.txt`
-- Verifies that each artifact contains the reviewed `LICENSE`,
-  `THIRD_PARTY_NOTICES.md`, and `THIRD_PARTY_COMPONENTS.json` bytes; the
-  extension ZIP must also contain its reviewed `THIRD_PARTY_LICENSES.txt`.
+- Verifies that each artifact contains the reviewed `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `THIRD_PARTY_COMPONENTS.json` bytes; the extension ZIP must also contain its reviewed `THIRD_PARTY_LICENSES.txt`.
 - On tag pushes, creates a GitHub Release and uploads assets
-- On tag pushes (`v*`), publishes `webpage-mcp` to npm (requires `NPM_AUTH_TOKEN` secret)
-- Manual npm publish is available via `workflow_dispatch` with
-  `publish_npm=true` only when the selected ref is the exact matching
-  `v<package-version>` tag. A branch dispatch that requests publishing fails
-  closed.
-- The npm mutation job uses the `npm-publish` GitHub Environment so repository
-  administrators can configure required reviewers or other deployment
-  protection rules.
-- Formal release builds require the Actions repository variable `CHROME_EXTENSION_PUBLIC_KEY`. It must contain the single-line base64 DER public-key body from Chrome Web Store, never a PEM or private key, and must derive the configured official extension ID. Local builds may omit it, but then unpacked builds do not use the official stable extension ID.
-
+- On tag pushes (`v*`), publishes `webpage-mcp` to npm through [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) (OIDC); no long-lived npm token or Actions secret is used
+- Manual npm publish is available via `workflow_dispatch` with `publish_npm=true` only when the selected ref is the exact matching `v<package-version>` tag. A branch dispatch that requests publishing fails closed.
+- The npm mutation job uses the `npm-publish` GitHub Environment so repository administrators can configure required reviewers or other deployment protection rules. The npm package's Trusted Publisher must authorize GitHub owner `mcpland`, repository `webpage-mcp`, workflow filename `release.yml`, environment `npm-publish`, and the `npm publish` action.
+- The publish job runs on a GitHub-hosted runner with `id-token: write`, passes the npm registry explicitly, and deliberately has no `NPM_AUTH_TOKEN`/`NODE_AUTH_TOKEN` fallback. The package manifest keeps provenance enabled, and npm Trusted Publishing automatically binds the publication to the workflow identity.
 </details>
 
 ---

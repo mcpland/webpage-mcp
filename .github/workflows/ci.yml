@@ -79,13 +79,16 @@ jobs:
       - name: Typecheck (extension)
         run: pnpm --filter webpage-mcp-connector compile
 
-      - name: Test
+      - name: Test release policies
+        run: pnpm test:release
+
+      - name: Test workspace scripts
+        run: pnpm test:workspace
+
+      - name: Test workspace packages
         env:
           ENFORCE_COVERAGE: "true"
-        run: |
-          pnpm test:release
-          pnpm test:workspace
-          pnpm -r --if-present test
+        run: pnpm -r --if-present test
 
       - name: Build
         run: pnpm build
@@ -113,21 +116,32 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint and typecheck
-        run: |
-          pnpm lint
-          pnpm typecheck
-          pnpm --filter webpage-mcp-connector compile
+      - name: Lint
+        run: pnpm lint
 
-      - name: Test cross-platform scripts and applications
-        run: |
-          pnpm test:release
-          pnpm test:workspace
-          pnpm --filter webpage-mcp test
-          pnpm --filter webpage-mcp-connector test
+      - name: Typecheck (shared + native)
+        run: pnpm typecheck
+
+      - name: Typecheck (extension)
+        run: pnpm --filter webpage-mcp-connector compile
+
+      - name: Test release policies
+        run: pnpm test:release
+
+      - name: Test workspace scripts
+        run: pnpm test:workspace
+
+      - name: Test MCP server
+        run: pnpm --filter webpage-mcp test
+
+      - name: Test Chrome extension
+        run: pnpm --filter webpage-mcp-connector test
 
       - name: Build
         run: pnpm build
+
+      - name: Verify native host wrapper handshake
+        run: node scripts/verify-native-host-wrapper.mjs
 
   verify-macos-native-registration:
     name: macOS Native Registration Smoke (Node 24)
@@ -247,10 +261,10 @@ jobs:
         run: |
           set -euo pipefail
           SMOKE_IDENTITY="$(node scripts/browser-native-smoke-identity.mjs)"
-          CHROME_EXTENSION_PUBLIC_KEY="$(node -e 'const value=JSON.parse(process.argv[1]); process.stdout.write(value.encodedPublicKey)' "$SMOKE_IDENTITY")"
+          CHROME_EXTENSION_KEY="$(node -e 'const value=JSON.parse(process.argv[1]); process.stdout.write(value.encodedPublicKey)' "$SMOKE_IDENTITY")"
           SMOKE_EXTENSION_ID="$(node -e 'const value=JSON.parse(process.argv[1]); process.stdout.write(value.extensionId)' "$SMOKE_IDENTITY")"
           echo "SMOKE_EXTENSION_ID=$SMOKE_EXTENSION_ID" >> "$GITHUB_ENV"
-          export CHROME_EXTENSION_PUBLIC_KEY
+          export CHROME_EXTENSION_KEY
           pnpm build:shared
           pnpm build:mcp
           pnpm build:extension
@@ -269,11 +283,60 @@ jobs:
           export HOME="$SMOKE_ROOT/home"
           mkdir -p "$HOME"
           test "$HOME" != "$ORIGINAL_HOME"
+          export WEBPAGE_MCP_CHROME_USER_DATA_DIR="$HOME/.config/google-chrome-for-testing"
           node app/mcp-server/dist/cli.js register \
             --browser chrome \
             --force \
             --extension-id "$SMOKE_EXTENSION_ID"
           node scripts/verify-browser-native-handshake.mjs
+
+  browser-e2e:
+    name: Browser Tool E2E (Chrome for Testing, Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Branded Chrome removed --load-extension in milestone 137. Chrome for
+      # Testing intentionally retains it for extension automation.
+      - name: Setup Chrome for Testing
+        id: chrome-for-testing
+        uses: browser-actions/setup-chrome@2e1d749697dd1612b833dba4a722266286fbefcd # v2.1.2
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package, native host and extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm build:shared
+          pnpm build:mcp
+          pnpm build:extension
+
+      # Drives the built extension through real MCP tool calls against local
+      # fixture pages; the suite keys its own extension copy and isolates
+      # HOME, the Chrome profile and the native host socket in a temp dir.
+      - name: Run browser e2e suite
+        env:
+          WEBPAGE_MCP_CHROME_BINARY: ${{ steps.chrome-for-testing.outputs.chrome-path }}
+        run: pnpm test:e2e:browser
 
   wasm-artifacts:
     name: Rebuild and verify WASM artifacts

@@ -1,9 +1,14 @@
+import { getCaptureTab, PendingInheritedCaptures } from './network-capture-inheritance';
 import { createErrorResponse, ToolResult } from '@/common/tool-handler';
 import { BaseBrowserToolExecutor } from '../base-browser';
+import { readWithSignal } from '@/utils/read-with-signal';
 import { TOOL_NAMES } from 'webpage-mcp-shared';
 import { cdpSessionManager } from '@/utils/cdp-session-manager';
 import { NETWORK_FILTERS } from '@/common/constants';
 import {
+  canAttachBeforeNavigation,
+  fillMissingCaptureTabTitle,
+  loadIfStillBlank,
   NETWORK_CAPTURE_LIMITS,
   boundCaptureResult,
   jsonByteLength,
@@ -14,6 +19,11 @@ import {
   truncateUtf8,
   utf8ByteLength,
 } from './network-capture-limits';
+
+// A native dialog can stall the protocol reply even though Chrome received the command.
+function disableCaptureNetwork(tabId: number) {
+  return cdpSessionManager.sendCommand(tabId, 'Network.disable', undefined, AbortSignal.timeout(1_000));
+}
 
 interface NetworkDebuggerStartToolParams {
   url?: string; // URL to navigate to or focus. If not provided, uses active tab.
@@ -57,6 +67,17 @@ interface NetworkRequestInfo {
 }
 
 const DEBUGGER_PROTOCOL_VERSION = '1.3';
+
+async function prepareBlankCaptureTab(tabId: number): Promise<void> {
+  // tabs.update can return the previous committed URL while about:blank is pending.
+  await chrome.tabs.update(tabId, { url: 'about:blank' });
+  const deadline = Date.now() + 5000;
+  while ((await chrome.tabs.get(tabId)).url !== 'about:blank') {
+    if (Date.now() >= deadline) throw new Error('Timed out preparing the tab for network capture');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /**
  * Network capture start tool - uses Chrome Debugger API to start capturing network requests
  */
@@ -70,9 +91,17 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
   private requestCounters: Map<number, number> = new Map(); // tabId -> count of captured requests (after filtering)
   private completedCaptures = new Map<
     number,
-    { expiresAt: number; result: { success: boolean; message?: string; data?: any } }
+    {
+      expiresAt: number;
+      rootTabId?: number;
+      result: { success: boolean; message?: string; data?: any };
+    }
   >();
-  private pendingInheritedTabs = new Set<number>();
+  private stoppingCaptures = new Map<
+    number,
+    { promise: Promise<any>; rootTabId: number; markExplicitStop: () => void }
+  >();
+  private pendingInheritedTabs = new PendingInheritedCaptures();
   private static MAX_REQUESTS_PER_CAPTURE = 100; // Max requests to store to prevent memory issues
   public static instance: NetworkDebuggerStartTool | null = null;
 
@@ -121,8 +150,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       if (!openerCaptureInfo) return;
       if (
         openerCaptureInfo.lineageDepth >= NETWORK_CAPTURE_LIMITS.maxLineageDepth ||
-        this.captureData.size + this.pendingInheritedTabs.size >= NETWORK_CAPTURE_LIMITS.maxTabs ||
-        this.pendingInheritedTabs.has(newTabId) ||
+        !this.pendingInheritedTabs.canStart(newTabId, this.captureData.size) ||
         Date.now() >= openerCaptureInfo.deadlineAt
       ) {
         return;
@@ -130,10 +158,10 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       console.log(
         `NetworkDebuggerStartTool: New tab ${newTabId} created from capturing tab ${openerTabId}, will extend capture to it.`,
       );
-      this.pendingInheritedTabs.add(newTabId);
-
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 500));
+      await this.pendingInheritedTabs.run(newTabId, openerTabId, openerCaptureInfo.rootTabId, async (signal) => {
+        if (signal.aborted || this.captureData.get(openerTabId) !== openerCaptureInfo) {
+          return;
+        }
         const remainingMs = openerCaptureInfo.deadlineAt - Date.now();
         if (
           remainingMs < NETWORK_CAPTURE_LIMITS.minCaptureTimeMs ||
@@ -142,6 +170,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
           return;
         }
         await this.startCaptureForTab(newTabId, {
+          signal,
           maxCaptureTime: remainingMs,
           inactivityTimeout: Math.min(openerCaptureInfo.inactivityTimeout, remainingMs),
           includeStatic: openerCaptureInfo.includeStatic,
@@ -149,9 +178,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
           lineageDepth: openerCaptureInfo.lineageDepth + 1,
           deadlineAt: openerCaptureInfo.deadlineAt,
         });
-      } finally {
-        this.pendingInheritedTabs.delete(newTabId);
-      }
+      });
 
       console.log(`NetworkDebuggerStartTool: Successfully extended capture to new tab ${newTabId}`);
     } catch (error) {
@@ -170,9 +197,12 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       maxCaptureTime: number;
       inactivityTimeout: number;
       includeStatic: boolean;
+      signal?: AbortSignal;
       rootTabId?: number;
       lineageDepth?: number;
       deadlineAt?: number;
+      /** The page the tab is about to load, recorded instead of its current blank page. */
+      pageUrl?: string;
     },
   ): Promise<void> {
     this.pruneCompletedCaptures();
@@ -188,8 +218,8 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     const inactivityTimeout = Math.min(options.inactivityTimeout, maxCaptureTime);
     const { includeStatic } = options;
 
-    // If already capturing, stop first
-    if (this.captureData.has(tabId)) {
+    // If already capturing or stopping, finish stopping first
+    if (this.captureData.has(tabId) || this.stoppingCaptures.has(tabId)) {
       console.log(
         `NetworkDebuggerStartTool: Already capturing on tab ${tabId}. Stopping previous session.`,
       );
@@ -198,7 +228,8 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
 
     try {
       // Get tab information
-      const tab = await chrome.tabs.get(tabId);
+      const tab = await getCaptureTab(tabId, options.signal);
+      options.signal?.throwIfAborted();
       this.completedCaptures.delete(tabId);
 
       // Attach via shared manager (handles conflicts and refcount)
@@ -210,8 +241,15 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
           maxTotalBufferSize: NETWORK_CAPTURE_LIMITS.maxCaptureBytes,
           maxResourceBufferSize: NETWORK_CAPTURE_LIMITS.maxResponseBodyBytes,
           maxPostDataSize: NETWORK_CAPTURE_LIMITS.maxRequestBodyBytes,
-        });
+        }, options.signal);
+        options.signal?.throwIfAborted();
       } catch (error: any) {
+        // Chrome may have enabled the domain before the cancelled reply arrived.
+        if (options.signal?.aborted) {
+          // A native dialog can suspend both enable and disable. Queue the disable
+          // behind enable, then release our lease even if Chrome withholds its reply.
+          await disableCaptureNetwork(tabId).catch(() => {});
+        }
         await cdpSessionManager
           .detach(tabId, 'network-capture')
           .catch((e) => console.warn('Error detaching after failed enable:', e));
@@ -221,8 +259,8 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       // Initialize capture data
       this.captureData.set(tabId, {
         startTime: Date.now(),
-        tabUrl: truncateUtf8(tab.url, NETWORK_CAPTURE_LIMITS.maxUrlBytes),
-        tabTitle: truncateUtf8(tab.title, 1_024),
+        tabUrl: truncateUtf8(options.pageUrl ?? tab.url, NETWORK_CAPTURE_LIMITS.maxUrlBytes),
+        tabTitle: options.pageUrl ? '' : truncateUtf8(tab.title, 1_024),
         maxCaptureTime,
         inactivityTimeout,
         includeStatic,
@@ -231,6 +269,8 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
         byteLimitReached: false,
         storedBytes: 0,
         responseBodyBytes: 0,
+        bodyReads: new AbortController(),
+        finishingRequests: new Map<NetworkRequestInfo, Promise<void>>(),
         rootTabId: options.rootTabId ?? tabId,
         lineageDepth: options.lineageDepth ?? 0,
         deadlineAt,
@@ -262,7 +302,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       console.error(`NetworkDebuggerStartTool: Error starting capture for tab ${tabId}:`, error);
 
       // Clean up resources
-      if (this.captureData.has(tabId)) {
+      if (!options.signal?.aborted && this.captureData.has(tabId)) {
         await cdpSessionManager
           .detach(tabId, 'network-capture')
           .catch((e) => console.warn('Cleanup detach error:', e));
@@ -584,7 +624,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     // console.log(`NetworkDebuggerStartTool: Received response for ${requestId} on tab ${tabId}: ${response.status}`);
   }
 
-  private async handleLoadingFinished(tabId: number, params: any) {
+  private handleLoadingFinished(tabId: number, params: any) {
     const captureInfo = this.captureData.get(tabId);
     if (!captureInfo) return;
 
@@ -596,6 +636,13 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       return;
     }
 
+    const processing = this.finishRequest(tabId, captureInfo, requestInfo, requestId, encodedDataLength);
+    captureInfo.finishingRequests.set(requestInfo, processing);
+    return processing.finally(() => captureInfo.finishingRequests.delete(requestInfo));
+  }
+
+  private async finishRequest(tabId: number, captureInfo: any, requestInfo: NetworkRequestInfo,
+    requestId: string, encodedDataLength: number) {
     const normalizedEncodedLength = normalizeEventTime(encodedDataLength);
     this.setRequestField(
       captureInfo,
@@ -620,7 +667,8 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     ) {
       try {
         // console.log(`NetworkDebuggerStartTool: Attempting to get response body for ${requestId} (${requestInfo.url})`);
-        const responseBodyData = await this.getResponseBody(tabId, requestId);
+        const responseBodyData = await this.getResponseBody(tabId, requestId, captureInfo.bodyReads.signal);
+        if (captureInfo.bodyReads.signal.aborted) return;
         if (responseBodyData) {
           const bodyLimit = Math.min(
             NETWORK_CAPTURE_LIMITS.maxResponseBodyBytes,
@@ -668,6 +716,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
           // console.log(`NetworkDebuggerStartTool: Successfully got response body for ${requestId}, size: ${requestInfo.responseBody?.length || 0} bytes`);
         }
       } catch (error) {
+        if (captureInfo.bodyReads.signal.aborted) return;
         // console.warn(`NetworkDebuggerStartTool: Failed to get response body for ${requestId}:`, error);
         this.setRequestField(
           captureInfo,
@@ -758,6 +807,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
   private async getResponseBody(
     tabId: number,
     requestId: string,
+    signal: AbortSignal,
   ): Promise<{ body: string; base64Encoded: boolean } | null> {
     const pendingKey = `${tabId}_${requestId}`;
     if (this.pendingResponseBodies.has(pendingKey)) {
@@ -772,7 +822,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
         // Will attach temporarily if needed
         const result = (await cdpSessionManager.sendCommand(tabId, 'Network.getResponseBody', {
           requestId,
-        })) as { body: string; base64Encoded: boolean };
+        }, signal)) as { body: string; base64Encoded: boolean };
         return result;
       } finally {
         this.pendingResponseBodies.delete(pendingKey); // Clean up after promise resolves or rejects
@@ -783,7 +833,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     return responseBodyPromise;
   }
 
-  private cleanupCapture(tabId: number) {
+  private cleanupCapture(tabId: number, drainBodies = false) {
     if (this.captureTimers.has(tabId)) {
       clearTimeout(this.captureTimers.get(tabId)!);
       this.captureTimers.delete(tabId);
@@ -794,11 +844,9 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     }
 
     this.lastActivityTime.delete(tabId);
+    if (!drainBodies) this.captureData.get(tabId)?.bodyReads.abort();
     this.captureData.delete(tabId);
     this.requestCounters.delete(tabId);
-
-    // In-flight CDP commands cannot be aborted. Keep their entries until their
-    // own finally block runs so the global concurrency cap remains truthful.
 
     console.log(`NetworkDebuggerStartTool: Cleaned up resources for tab ${tabId}.`);
   }
@@ -812,6 +860,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
   private cacheCompletedCapture(
     tabId: number,
     result: { success: boolean; message?: string; data?: any },
+    rootTabId?: number,
   ) {
     this.pruneCompletedCaptures();
     while (this.completedCaptures.size >= NETWORK_CAPTURE_LIMITS.maxCompletedResults) {
@@ -821,17 +870,42 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     }
     this.completedCaptures.set(tabId, {
       expiresAt: Date.now() + NETWORK_CAPTURE_LIMITS.completedResultTtlMs,
+      rootTabId,
       result,
     });
   }
 
   public getAvailableTabIds(): number[] {
     this.pruneCompletedCaptures();
-    return Array.from(new Set([...this.captureData.keys(), ...this.completedCaptures.keys()]));
+    return Array.from(
+      new Set([
+        ...this.captureData.keys(),
+        ...this.stoppingCaptures.keys(),
+        ...this.completedCaptures.keys(),
+      ]),
+    );
   }
 
   public hasAvailableCapture(): boolean {
-    return this.getAvailableTabIds().length > 0;
+    return this.pendingInheritedTabs.size > 0 || this.getAvailableTabIds().length > 0;
+  }
+
+  public async stopLineageCaptures(rootTabId: number): Promise<void> {
+    this.pruneCompletedCaptures();
+    const cleanup: Promise<unknown>[] = [this.pendingInheritedTabs.cancel(rootTabId, 'rootTabId')];
+    const children = new Set<number>();
+    for (const captures of [this.captureData, this.stoppingCaptures]) {
+      for (const [tabId, capture] of captures) {
+        if (tabId !== rootTabId && capture.rootTabId === rootTabId) children.add(tabId);
+      }
+    }
+    for (const [tabId, completed] of this.completedCaptures) {
+      if (tabId !== rootTabId && completed.rootTabId === rootTabId) {
+        this.completedCaptures.delete(tabId);
+      }
+    }
+    for (const child of children) cleanup.push(this.stopCapture(child));
+    await Promise.all(cleanup);
   }
 
   // isAutoStop is true if stop was triggered by timeout, false if by user/explicit call
@@ -840,6 +914,18 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     isAutoStop: boolean = false,
     stoppedBy = isAutoStop ? 'automatic' : 'user_request',
   ): Promise<any> {
+    const inFlight = this.stoppingCaptures.get(tabId);
+    if (inFlight) {
+      if (!isAutoStop) {
+        inFlight.markExplicitStop();
+      }
+      const result = await inFlight.promise;
+      if (!isAutoStop) {
+        this.completedCaptures.delete(tabId);
+      }
+      return result;
+    }
+
     const captureInfo = this.captureData.get(tabId);
     if (!captureInfo) {
       this.pruneCompletedCaptures();
@@ -851,104 +937,145 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       return { success: false, message: 'No capture in progress for this tab.' };
     }
 
-    console.log(
-      `NetworkDebuggerStartTool: Stopping capture for tab ${tabId}. Auto-stop: ${isAutoStop}`,
-    );
+    // Clear active state synchronously before awaiting CDP commands so
+    // concurrent stop calls coalesce and no timers fire after stop begins.
+    this.cleanupCapture(tabId, true);
+    const childrenStopped = this.pendingInheritedTabs.cancel(tabId, 'openerTabId');
 
-    try {
-      // Attempt to disable network and detach via manager; it will no-op if others own the session
-      try {
-        await cdpSessionManager.sendCommand(tabId, 'Network.disable');
-      } catch (e) {
-        console.warn(
-          `NetworkDebuggerStartTool: Error disabling network for tab ${tabId} (possibly already detached):`,
-          e,
-        );
-      }
-      try {
-        await cdpSessionManager.detach(tabId, 'network-capture');
-      } catch (e) {
-        console.warn(
-          `NetworkDebuggerStartTool: Error detaching debugger for tab ${tabId} (possibly already detached):`,
-          e,
-        );
-      }
-    } catch (error: any) {
-      // Catch errors from getTargets or general logic
-      console.error(
-        'NetworkDebuggerStartTool: Error during debugger interaction in stopCapture:',
-        error,
+    let explicitStopJoined = !isAutoStop;
+    const stopPromise = (async () => {
+      console.log(
+        `NetworkDebuggerStartTool: Stopping capture for tab ${tabId}. Auto-stop: ${isAutoStop}`,
       );
-      // Proceed to cleanup and data formatting
-    }
 
-    // Process data even if detach/disable failed, as some data might have been captured.
-    const allRequests = Object.values(captureInfo.requests) as NetworkRequestInfo[];
-    const commonRequestHeaders = this.analyzeCommonHeaders(allRequests, 'requestHeaders');
-    const commonResponseHeaders = this.analyzeCommonHeaders(allRequests, 'responseHeaders');
-
-    const processedRequests = allRequests.map((req) => {
-      const finalReq: Partial<NetworkRequestInfo> &
-        Pick<NetworkRequestInfo, 'requestId' | 'url' | 'method' | 'type' | 'status'> = { ...req };
-
-      if (finalReq.requestHeaders) {
-        finalReq.specificRequestHeaders = this.filterOutCommonHeaders(
-          finalReq.requestHeaders,
-          commonRequestHeaders,
+      try {
+        // Attempt to disable network and detach via manager; it will no-op if others own the session
+        try {
+          const requests: Map<NetworkRequestInfo, Promise<void>> = captureInfo.finishingRequests;
+          const drain = () => readWithSignal(
+            () => Promise.allSettled(requests.values()), AbortSignal.timeout(250),
+          ).catch(() => undefined);
+          try {
+            // Disabling Network may invalidate a body that Chrome is still reading.
+            if (requests.size) await drain();
+            await disableCaptureNetwork(tabId);
+          } finally {
+            // Some buffered replies become available only when Network is disabled.
+            if (requests.size) await drain();
+            captureInfo.bodyReads.abort();
+            for (const request of requests.keys()) {
+              if (request.responseBody === undefined && !request.responseBodyOmitted && !request.errorText) {
+                this.setRequestField(captureInfo, request, 'responseBodyOmitted', 'capture_stopped');
+              }
+            }
+          }
+        } catch (e) {
+          console.warn(
+            `NetworkDebuggerStartTool: Error disabling network for tab ${tabId} (possibly already detached):`,
+            e,
+          );
+        }
+        try {
+          await cdpSessionManager.detach(tabId, 'network-capture');
+        } catch (e) {
+          console.warn(
+            `NetworkDebuggerStartTool: Error detaching debugger for tab ${tabId} (possibly already detached):`,
+            e,
+          );
+        }
+      } catch (error: any) {
+        // Catch errors from getTargets or general logic
+        console.error(
+          'NetworkDebuggerStartTool: Error during debugger interaction in stopCapture:',
+          error,
         );
-        delete finalReq.requestHeaders; // Remove original full headers
-      } else {
-        finalReq.specificRequestHeaders = {};
+        // Proceed to cleanup and data formatting
       }
 
-      if (finalReq.responseHeaders) {
-        finalReq.specificResponseHeaders = this.filterOutCommonHeaders(
-          finalReq.responseHeaders,
-          commonResponseHeaders,
-        );
-        delete finalReq.responseHeaders; // Remove original full headers
-      } else {
-        finalReq.specificResponseHeaders = {};
+      // Process data even if detach/disable failed, as some data might have been captured.
+      const allRequests = Object.values(captureInfo.requests) as NetworkRequestInfo[];
+      const commonRequestHeaders = this.analyzeCommonHeaders(allRequests, 'requestHeaders');
+      const commonResponseHeaders = this.analyzeCommonHeaders(allRequests, 'responseHeaders');
+
+      const processedRequests = allRequests.map((req) => {
+        const finalReq: Partial<NetworkRequestInfo> &
+          Pick<NetworkRequestInfo, 'requestId' | 'url' | 'method' | 'type' | 'status'> = { ...req };
+
+        if (finalReq.requestHeaders) {
+          finalReq.specificRequestHeaders = this.filterOutCommonHeaders(
+            finalReq.requestHeaders,
+            commonRequestHeaders,
+          );
+          delete finalReq.requestHeaders; // Remove original full headers
+        } else {
+          finalReq.specificRequestHeaders = {};
+        }
+
+        if (finalReq.responseHeaders) {
+          finalReq.specificResponseHeaders = this.filterOutCommonHeaders(
+            finalReq.responseHeaders,
+            commonResponseHeaders,
+          );
+          delete finalReq.responseHeaders; // Remove original full headers
+        } else {
+          finalReq.specificResponseHeaders = {};
+        }
+        return finalReq as NetworkRequestInfo; // Cast back to full type
+      });
+
+      // Sort requests by requestTime
+      processedRequests.sort((a, b) => (a.requestTime || 0) - (b.requestTime || 0));
+
+      const resultData = boundCaptureResult({
+        captureStartTime: captureInfo.startTime,
+        captureEndTime: Date.now(),
+        totalDurationMs: Math.max(0, Date.now() - captureInfo.startTime),
+        commonRequestHeaders,
+        commonResponseHeaders,
+        requests: processedRequests,
+        requestCount: processedRequests.length, // Actual stored requests
+        totalRequestsReceivedBeforeLimit: captureInfo.limitReached
+          ? NetworkDebuggerStartTool.MAX_REQUESTS_PER_CAPTURE
+          : processedRequests.length,
+        requestLimitReached: !!captureInfo.limitReached,
+        byteLimitReached: !!captureInfo.byteLimitReached,
+        stoppedBy,
+        tabUrl: truncateUtf8(captureInfo.tabUrl, NETWORK_CAPTURE_LIMITS.maxUrlBytes),
+        tabTitle: truncateUtf8(captureInfo.tabTitle, 1_024),
+      });
+
+      await fillMissingCaptureTabTitle(tabId, resultData);
+
+      console.log(
+        `NetworkDebuggerStartTool: Capture stopped for tab ${tabId}. ${resultData.requestCount} requests processed. Limit reached: ${resultData.requestLimitReached}. Stopped by: ${resultData.stoppedBy}`,
+      );
+
+      const result = {
+        success: true,
+        message: `Capture stopped. ${resultData.requestCount} requests.`,
+        data: resultData,
+      };
+      if (isAutoStop && !explicitStopJoined) {
+        this.cacheCompletedCapture(tabId, result, captureInfo.rootTabId);
       }
-      return finalReq as NetworkRequestInfo; // Cast back to full type
-    });
+      return result;
+    })().finally(() => childrenStopped);
 
-    // Sort requests by requestTime
-    processedRequests.sort((a, b) => (a.requestTime || 0) - (b.requestTime || 0));
-
-    const resultData = boundCaptureResult({
-      captureStartTime: captureInfo.startTime,
-      captureEndTime: Date.now(),
-      totalDurationMs: Math.max(0, Date.now() - captureInfo.startTime),
-      commonRequestHeaders,
-      commonResponseHeaders,
-      requests: processedRequests,
-      requestCount: processedRequests.length, // Actual stored requests
-      totalRequestsReceivedBeforeLimit: captureInfo.limitReached
-        ? NetworkDebuggerStartTool.MAX_REQUESTS_PER_CAPTURE
-        : processedRequests.length,
-      requestLimitReached: !!captureInfo.limitReached,
-      byteLimitReached: !!captureInfo.byteLimitReached,
-      stoppedBy,
-      tabUrl: truncateUtf8(captureInfo.tabUrl, NETWORK_CAPTURE_LIMITS.maxUrlBytes),
-      tabTitle: truncateUtf8(captureInfo.tabTitle, 1_024),
-    });
-
-    console.log(
-      `NetworkDebuggerStartTool: Capture stopped for tab ${tabId}. ${resultData.requestCount} requests processed. Limit reached: ${resultData.requestLimitReached}. Stopped by: ${resultData.stoppedBy}`,
-    );
-
-    this.cleanupCapture(tabId); // Final cleanup of all internal states for this tab
-
-    const result = {
-      success: true,
-      message: `Capture stopped. ${resultData.requestCount} requests.`,
-      data: resultData,
+    const entry = {
+      promise: stopPromise,
+      rootTabId: captureInfo.rootTabId,
+      markExplicitStop: () => {
+        explicitStopJoined = true;
+      },
     };
-    if (isAutoStop) {
-      this.cacheCompletedCapture(tabId, result);
+    this.stoppingCaptures.set(tabId, entry);
+    try {
+      return await stopPromise;
+    } finally {
+      if (this.stoppingCaptures.get(tabId) === entry) {
+        this.stoppingCaptures.delete(tabId);
+      }
     }
-    return result;
   }
 
   private analyzeCommonHeaders(
@@ -1053,12 +1180,25 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
     );
 
     let tabToOperateOn: chrome.tabs.Tab | undefined;
+    let blankRecovery: { tabId: number; url: string } | undefined;
 
     try {
-      const explicitTab = await this.tryGetTab(targetTabId);
+      const explicitTab = await this.getRequestedTab(targetTabId);
+      // The page at targetUrl is loaded only once the debugger is attached;
+      // loading it first lost its earliest requests, often the ones that matter.
+      let loadAfterStart: string | undefined;
       if (targetUrl) {
         if (explicitTab?.id) {
-          tabToOperateOn = await chrome.tabs.update(explicitTab.id, { url: targetUrl });
+          const pendingUrl = (explicitTab as chrome.tabs.Tab & { pendingUrl?: string }).pendingUrl;
+          if (
+            !canAttachBeforeNavigation(explicitTab.url) ||
+            (pendingUrl && !canAttachBeforeNavigation(pendingUrl))
+          ) {
+            blankRecovery = { tabId: explicitTab.id, url: targetUrl };
+            await prepareBlankCaptureTab(explicitTab.id);
+          }
+          tabToOperateOn = explicitTab;
+          loadAfterStart = targetUrl;
         } else {
           const existingTabs = await chrome.tabs.query({
             url: targetUrl.startsWith('http') ? targetUrl : `*://*/*${targetUrl}*`,
@@ -1067,13 +1207,12 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
             tabToOperateOn = existingTabs[0];
           } else {
             tabToOperateOn = await chrome.tabs.create({
-              url: targetUrl,
+              url: 'about:blank',
               active: background !== true,
               windowId,
             });
-            // Wait for tab to be somewhat ready. A better way is to listen to tabs.onUpdated status='complete'
-            // but for debugger attachment, it just needs the tabId.
-            await new Promise((resolve) => setTimeout(resolve, 500)); // Short delay
+            if (tabToOperateOn.id) blankRecovery = { tabId: tabToOperateOn.id, url: targetUrl };
+            loadAfterStart = targetUrl;
           }
         }
 
@@ -1110,11 +1249,26 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
           rootTabId: tabId,
           lineageDepth: 0,
           deadlineAt: Date.now() + maxCaptureTime,
+          pageUrl: loadAfterStart,
         });
       } catch (error: any) {
         return createErrorResponse(
           `Failed to start capture for tab ${tabId}: ${error.message || String(error)}`,
         );
+      }
+
+      if (loadAfterStart) {
+        try {
+          await chrome.tabs.update(tabId, { url: loadAfterStart });
+          blankRecovery = undefined;
+        } catch (error: any) {
+          // If Chrome rejected the requested URL, restore the original tab when possible.
+          blankRecovery = blankRecovery && explicitTab?.url ? { tabId, url: explicitTab.url } : undefined;
+          await this.stopCapture(tabId);
+          return createErrorResponse(
+            `Failed to load the URL in tab ${tabId}: ${error.message || String(error)}`,
+          );
+        }
       }
 
       return {
@@ -1125,7 +1279,7 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
               success: true,
               message: `Network capture started on tab ${tabId}. Waiting for stop command or timeout.`,
               tabId,
-              url: tabToOperateOn.url,
+              url: loadAfterStart ?? tabToOperateOn.url,
               maxCaptureTime,
               inactivityTimeout,
               includeStatic,
@@ -1148,6 +1302,10 @@ class NetworkDebuggerStartTool extends BaseBrowserToolExecutor {
       return createErrorResponse(
         `Error in NetworkDebuggerStartTool: ${error.message || String(error)}`,
       );
+    } finally {
+      if (blankRecovery) {
+        await loadIfStillBlank(blankRecovery.tabId, blankRecovery.url);
+      }
     }
   }
 }
@@ -1189,14 +1347,8 @@ class NetworkDebuggerStopTool extends BaseBrowserToolExecutor {
 
     if (args.all === true) {
       const tabIds = [...ongoingCaptures];
-      let primaryResult: ToolResult | null = null;
-      for (const tabId of tabIds) {
-        const result = await this.performStop(startTool, tabId);
-        if (!primaryResult) {
-          primaryResult = result;
-        }
-      }
-      return primaryResult || createErrorResponse('No active network captures found in any tab.');
+      const [primaryResult] = await Promise.all(tabIds.map((tabId) => this.performStop(startTool, tabId)));
+      return primaryResult;
     }
 
     if (typeof args.tabId === 'number') {
