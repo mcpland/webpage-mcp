@@ -1184,9 +1184,9 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ===============================================================================
 LICENSE MATERIAL 19
 Applies to:
-  - protobufjs@7.6.3
+  - protobufjs@7.6.6
 Source material:
-  - node_modules/.pnpm/protobufjs@7.6.3/node_modules/protobufjs/LICENSE
+  - node_modules/.pnpm/protobufjs@7.6.6/node_modules/protobufjs/LICENSE
 ===============================================================================
 
 This license applies to all parts of protobuf.js except those files

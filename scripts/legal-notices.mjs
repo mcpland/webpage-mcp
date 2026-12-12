@@ -48,11 +48,11 @@ export const LEGAL_ARTIFACTS = Object.freeze({
       "app/chrome-extension/public/THIRD_PARTY_LICENSES.txt",
     archiveThirdPartyLicenses: "THIRD_PARTY_LICENSES.txt",
     thirdPartyLicensesSha256:
-      "da578fd756787a18a8f8e4dcef53c1804af965070a7ff82e6194e78be81e38b3",
+      "d384b262a36cf558a0c71c7520a0a755883cb098288db504eaff50516322429e",
     inventorySource: NPM_INVENTORY_ARTIFACTS.extension.inventorySource,
     archiveInventory: NPM_INVENTORY_ARTIFACTS.extension.archiveInventory,
     inventorySha256:
-      "91b6f6480a47a351f4b7f565eab953d8aceba17b63e875f9344904224fac4af7",
+      "aac04570a61d7fb105b54a03ec31bbee3c72044c23438a38b98a7b68886c8316",
     requiredMarkers: Object.freeze([
       "THIRD_PARTY_COMPONENTS.json",
       "@xenova/transformers",
