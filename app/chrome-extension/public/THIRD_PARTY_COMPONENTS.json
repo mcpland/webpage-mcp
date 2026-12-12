@@ -1440,12 +1440,12 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
-      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
-      "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+      "version": "7.1.2",
+      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "2e106cd9b4ae4e34ead35218371a0d4e172da72515a4f8f97d69a2e1fe3dee82",
+      "packageJsonSha256": "850ebd56954d0f17e10835c7c733e2a2d49bfa6db5ae53853994ede1cd70e7f5",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2269,12 +2269,12 @@
     },
     {
       "name": "hono",
-      "version": "4.13.21",
-      "resolved": "https://registry.npmjs.org/hono/-/hono-4.13.21.tgz",
-      "integrity": "sha512-h9UsguqfVk4kjUwLvQpHOmOaJpW10jz9lp8bvKUUa04wJG/fabKFBqXZ06D6LFaeKQZtUZRVeg0gfkTTEsX7Mw==",
+      "version": "4.13.24",
+      "resolved": "https://registry.npmjs.org/hono/-/hono-4.13.24.tgz",
+      "integrity": "sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "ec49d75827b66487ef44c0c37489b809787cf5e8112226943ec3e56312aa885d",
+      "packageJsonSha256": "2bdc60f5692fd309bfd3d50bf77778fa70e505bffb3342ffbd198c77d4da8609",
       "licenseEvidence": [
         {
           "path": "LICENSE",

@@ -11,13 +11,14 @@ overrides:
   "picomatch@<3": 2.3.2
   "picomatch@>=4 <5": 4.0.5
   "brace-expansion@<2": 1.1.13
+  "cross-spawn@7": 7.1.2
   defu: 6.1.5
   esbuild: 0.28.1
   express-rate-limit: 8.2.2
   body-parser: 2.4.0
   fast-uri: 3.1.9
   flatted: 3.4.2
-  hono: 4.13.21
+  hono: 4.13.24
   ip-address: 10.7.4
   js-yaml: 4.2.0
   linkify-it: 5.0.2

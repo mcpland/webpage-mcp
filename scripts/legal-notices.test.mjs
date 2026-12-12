@@ -122,9 +122,13 @@ test("reviewed legal notices match package metadata and vendored boundaries", as
     mcpInventory.components.get("@anthropic-ai/sdk@0.116.0").concludedLicense,
     "MIT",
   );
+  const standardwebhooks = mcpInventory.components.get(
+    "standardwebhooks@1.4.2",
+  );
+  assert.deepEqual(standardwebhooks.review, []);
   assert.deepEqual(
-    mcpInventory.components.get("standardwebhooks@1.3.0").review,
-    ["metadata-license-only"],
+    standardwebhooks.licenseEvidence.map(({ path }) => path),
+    ["LICENSE"],
   );
   assert.deepEqual(mcpInventory.components.get("drizzle-orm@0.45.2").review, [
     "metadata-license-only",
