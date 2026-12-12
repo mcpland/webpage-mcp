@@ -2263,7 +2263,7 @@ test("CI workflows use maintained runtimes and reviewed actions", async () => {
 
   const reviewedActionCommits = new Set([
     "df4cb1c069e1874edd31b4311f1884172cec0e10", // actions/checkout v6.0.3
-    "48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e", // actions/setup-node v6.4.0
+    "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", // actions/setup-node v7.2.0
     "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a", // actions/upload-artifact v7.0.1
     "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c", // actions/download-artifact v8.0.1
     "fc06bc1257f339d1d5d8b3a19a8cae5388b55320", // pnpm/action-setup v5.0.0
