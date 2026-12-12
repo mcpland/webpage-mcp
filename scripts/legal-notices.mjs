@@ -48,7 +48,7 @@ export const LEGAL_ARTIFACTS = Object.freeze({
       "app/chrome-extension/public/THIRD_PARTY_LICENSES.txt",
     archiveThirdPartyLicenses: "THIRD_PARTY_LICENSES.txt",
     thirdPartyLicensesSha256:
-      "d384b262a36cf558a0c71c7520a0a755883cb098288db504eaff50516322429e",
+      "0d725ffcd562ed2c8a329402fb35aad5acf6141f39e1d04c5637e72152ad31e0",
     inventorySource: NPM_INVENTORY_ARTIFACTS.extension.inventorySource,
     archiveInventory: NPM_INVENTORY_ARTIFACTS.extension.archiveInventory,
     inventorySha256:

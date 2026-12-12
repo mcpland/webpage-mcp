@@ -1457,7 +1457,7 @@ DEALINGS IN THE SOFTWARE.
 LICENSE MATERIAL 26
 Applies to:
   - cargo:once_cell@1.21.4
-  - cargo:pin-project-lite@0.2.17
+  - cargo:pin-project-lite@0.2.19
   - cargo:proc-macro2@1.0.106
   - cargo:quote@1.0.46
   - cargo:rustversion@1.0.23
@@ -1465,7 +1465,7 @@ Applies to:
   - cargo:unicode-ident@1.0.24
 Source material:
   - crates.io archive: once_cell-1.21.4/LICENSE-MIT
-  - crates.io archive: pin-project-lite-0.2.17/LICENSE-MIT
+  - crates.io archive: pin-project-lite-0.2.19/LICENSE-MIT
   - crates.io archive: proc-macro2-1.0.106/LICENSE-MIT
   - crates.io archive: quote-1.0.46/LICENSE-MIT
   - crates.io archive: rustversion-1.0.23/LICENSE-MIT
