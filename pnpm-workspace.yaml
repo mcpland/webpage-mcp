@@ -4,29 +4,31 @@ packages:
 
 overrides:
   "@babel/core": 7.29.6
-  "@hono/node-server": 2.0.10
+  "@hono/node-server": 2.1.11
   "@protobufjs/utf8": 1.1.1
   "minimatch@<4": 3.1.4
   "minimatch@>=10 <11": 10.2.3
   "picomatch@<3": 2.3.2
   "picomatch@>=4 <5": 4.0.5
   "brace-expansion@<2": 1.1.13
+  "cross-spawn@7": 7.1.2
   defu: 6.1.5
   esbuild: 0.28.1
   express-rate-limit: 8.2.2
-  body-parser: 2.3.0
-  fast-uri: 3.1.5
+  body-parser: 2.4.0
+  fast-uri: 3.1.9
   flatted: 3.4.2
-  hono: 4.12.34
-  ip-address: 10.3.1
+  hono: 4.13.24
+  ip-address: 10.7.4
   js-yaml: 4.2.0
   linkify-it: 5.0.2
   lodash: 4.18.1
   node-forge: 1.4.0
   path-to-regexp: 8.4.0
-  protobufjs: 7.6.5
-  qs: 6.15.2
-  sharp: 0.35.3
+  protobufjs: 7.6.6
+  proxy-addr: 2.0.8
+  qs: 6.17.1
+  sharp: 0.35.5
   shell-quote: 1.8.4
   tmp: 0.2.7
   uuid: 11.1.1

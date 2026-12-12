@@ -6,11 +6,32 @@ if (window.__FILL_HELPER_INITIALIZED__) {
 } else {
   window.__FILL_HELPER_INITIALIZED__ = true;
 
+  let pendingSubmit;
+  // Shared only with the keyboard helper in this frame's isolated world.
+  window.__webpageFocusFilledTarget = (token) => {
+    if (!token || pendingSubmit?.token !== token) return false;
+    const element = pendingSubmit.element.deref();
+    if (!element?.isConnected) return false;
+    element.focus({ preventScroll: true });
+    // An inactive tab can receive tab-targeted CDP input. Verify DOM focus through
+    // each shadow host, independently of whether the browser window has OS focus.
+    let current = element;
+    while (current) {
+      const root = current.getRootNode();
+      if (root.activeElement !== current) return false;
+      if (root === document) return true;
+      current = root.host;
+    }
+    return false;
+  };
+
   const MAX_SHADOW_SEARCH_NODES = 2000;
   const MAX_SHADOW_SEARCH_DEPTH = 32;
   const MAX_SHADOW_SEARCH_MS = 100;
   const MAX_SHADOW_SEARCH_FRONTIER = 512;
   const MAX_SHADOW_SEARCH_ROOTS = 64;
+  const FILL_READY_TIMEOUT_MS = 100;
+  const FILL_READY_POLL_MS = 16;
 
   function findFillableInShadowRoot(root) {
     if (!(root instanceof ShadowRoot)) return null;
@@ -76,8 +97,18 @@ if (window.__FILL_HELPER_INITIALIZED__) {
    * @param {string} value - Value to fill into the element
    * @returns {Promise<Object>} - Result of the fill operation
    */
-  async function fillElement(selector, value, ref = null) {
+  /**
+   * @param {boolean} [keepFocus] leave the field focused (no blur) so a
+   *   following Enter key press lands in it, as when a user types and submits.
+   */
+  async function fillElement(selector, value, ref = null, keepFocus = false, submitToken, deadlineAt, permit) {
     try {
+      const checkInput = async () => {
+        if (permit && await chrome.runtime.sendMessage({ action: 'checkBrowserInput', permit }) !== true)
+          throw new Error('Fill operation cancelled');
+        if (deadlineAt !== undefined && Date.now() >= deadlineAt) throw new Error('Fill operation timed out');
+      };
+      await checkInput();
       // Find the element
       let element = null;
       if (ref && typeof ref === 'string') {
@@ -105,29 +136,32 @@ if (window.__FILL_HELPER_INITIALIZED__) {
       }
 
       // Get element information
-      const rect = element.getBoundingClientRect();
+      const targetLabel = selector || ref || 'unknown';
+      const initialRect = element.getBoundingClientRect();
+      // Check layout visibility (display/visibility/opacity/non-zero box) first,
+      // then scroll offscreen elements into view before checking viewport hit-testing.
+      const initiallyRendered = isElementRendered(element);
       const elementInfo = {
         tagName: element.tagName,
         id: element.id,
         className: element.className,
         type: element.type || null,
-        isVisible: isElementVisible(element),
+        isVisible: initiallyRendered,
         rect: {
-          x: rect.x,
-          y: rect.y,
-          width: rect.width,
-          height: rect.height,
-          top: rect.top,
-          right: rect.right,
-          bottom: rect.bottom,
-          left: rect.left,
+          x: initialRect.x,
+          y: initialRect.y,
+          width: initialRect.width,
+          height: initialRect.height,
+          top: initialRect.top,
+          right: initialRect.right,
+          bottom: initialRect.bottom,
+          left: initialRect.left,
         },
       };
 
-      // Check if element is visible
-      if (!elementInfo.isVisible) {
+      if (!initiallyRendered) {
         return {
-          error: `Element with selector "${selector}" is not visible`,
+          error: `Element "${targetLabel}" is not visible`,
           elementInfo,
         };
       }
@@ -164,19 +198,19 @@ if (window.__FILL_HELPER_INITIALIZED__) {
             element = findFillableInShadowRoot(sr) || element;
             if (!validTags.includes(element.tagName)) {
               return {
-                error: `Element with selector "${selector}" is not a fillable element (must be INPUT, TEXTAREA, or SELECT)`,
+                error: `Element "${targetLabel}" is not a fillable element (must be INPUT, TEXTAREA, or SELECT)`,
                 elementInfo,
               };
             }
           } else {
             return {
-              error: `Element with selector "${selector}" is not a fillable element (must be INPUT, TEXTAREA, or SELECT)`,
+              error: `Element "${targetLabel}" is not a fillable element (must be INPUT, TEXTAREA, or SELECT)`,
               elementInfo,
             };
           }
         } catch (_) {
           return {
-            error: `Element with selector "${selector}" is not a fillable element (must be INPUT, TEXTAREA, or SELECT)`,
+            error: `Element "${targetLabel}" is not a fillable element (must be INPUT, TEXTAREA, or SELECT)`,
             elementInfo,
           };
         }
@@ -189,18 +223,56 @@ if (window.__FILL_HELPER_INITIALIZED__) {
         element.type !== null
       ) {
         return {
-          error: `Input element with selector "${selector}" has type "${element.type}" which is not fillable`,
+          error: `Input element "${targetLabel}" has type "${element.type}" which is not fillable`,
           elementInfo,
         };
       }
 
-      // Scroll element into view
-      element.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'center' });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await checkInput();
+      let blocker = getFillBlocker(element);
+      if (blocker && element.isConnected) {
+        if (blocker === 'not visible') {
+          element.scrollIntoView?.({ behavior: 'instant', block: 'center', inline: 'center' });
+        }
+        const stopAt = performance.now() + FILL_READY_TIMEOUT_MS;
+        // Recheck immediately after scrolling. Only poll while the field is blocked.
+        for (;;) {
+          await checkInput();
+          blocker = getFillBlocker(element);
+          const remaining = Math.min(stopAt - performance.now(), (deadlineAt ?? Infinity) - Date.now());
+          if (!blocker || !element.isConnected || remaining <= 0) break;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(FILL_READY_POLL_MS, remaining)));
+        }
+      }
 
-      // Focus the element
-      element.focus();
+      if (!blocker) {
+        element.focus();
+        await checkInput();
+        // Page focus handlers can replace, disable or cover the control.
+        blocker = getFillBlocker(element);
+      }
+      const rect = element.getBoundingClientRect();
+      elementInfo.rect = {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        left: rect.left,
+      };
+      elementInfo.isVisible = blocker !== 'not visible';
+      if (blocker) {
+        return { error: `Element "${targetLabel}" is ${blocker}`, elementInfo };
+      }
 
+      pendingSubmit = submitToken ? { token: submitToken, element: new WeakRef(element) } : undefined;
+
+      const emit = async (type) => {
+        await checkInput();
+        element.dispatchEvent(new Event(type, { bubbles: true }));
+      };
       // Type-specific handling for tricky inputs first
       if (element.tagName === 'INPUT' && element.type === 'checkbox') {
         // Accept boolean or string-like boolean
@@ -222,9 +294,9 @@ if (window.__FILL_HELPER_INITIALIZED__) {
         const previous = element.checked;
         element.checked = checkedVal;
         element.focus();
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-        element.dispatchEvent(new Event('change', { bubbles: true }));
-        element.blur();
+        await emit('input');
+        await emit('change');
+        if (!keepFocus) { await checkInput(); element.blur(); }
         return {
           success: true,
           message: `Checkbox set to ${element.checked}`,
@@ -237,9 +309,9 @@ if (window.__FILL_HELPER_INITIALIZED__) {
         const previous = element.checked;
         element.checked = true;
         element.focus();
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-        element.dispatchEvent(new Event('change', { bubbles: true }));
-        element.blur();
+        await emit('input');
+        await emit('change');
+        if (!keepFocus) { await checkInput(); element.blur(); }
         return {
           success: true,
           message: 'Radio selected',
@@ -260,9 +332,9 @@ if (window.__FILL_HELPER_INITIALIZED__) {
         const previous = element.value;
         element.value = String(numericValue);
         element.focus();
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-        element.dispatchEvent(new Event('change', { bubbles: true }));
-        element.blur();
+        await emit('input');
+        await emit('change');
+        if (!keepFocus) { await checkInput(); element.blur(); }
         return {
           success: true,
           message: `Set range to ${element.value} (min: ${element.min}, max: ${element.max})`,
@@ -277,9 +349,9 @@ if (window.__FILL_HELPER_INITIALIZED__) {
         const previous = element.value;
         element.value = String(value ?? '');
         element.focus();
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-        element.dispatchEvent(new Event('change', { bubbles: true }));
-        element.blur();
+        await emit('input');
+        await emit('change');
+        if (!keepFocus) { await checkInput(); element.blur(); }
         return {
           success: true,
           message: `Set number input to ${element.value} (previous: ${previous})`,
@@ -307,21 +379,22 @@ if (window.__FILL_HELPER_INITIALIZED__) {
         }
 
         // Trigger change event
-        element.dispatchEvent(new Event('change', { bubbles: true }));
+        await emit('change');
       } else {
         // For input and textarea elements
         // Clear the current value then set new value
         element.value = '';
-        element.dispatchEvent(new Event('input', { bubbles: true }));
+        await emit('input');
 
+        await checkInput();
         element.value = String(value);
 
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-        element.dispatchEvent(new Event('change', { bubbles: true }));
+        await emit('input');
+        await emit('change');
       }
 
-      // Blur the element
-      element.blur();
+      // Blur the element (like a user leaving the field) unless a submit follows
+      if (!keepFocus) { await checkInput(); element.blur(); }
 
       return {
         success: true,
@@ -338,13 +411,23 @@ if (window.__FILL_HELPER_INITIALIZED__) {
     }
   }
 
+  function getFillBlocker(element) {
+    if (!isElementVisible(element)) return 'not visible';
+    if (element.matches(':disabled')) return 'disabled';
+    // For supported input types, readonly applies only to text-like controls.
+    if (element.readOnly && !['checkbox', 'radio', 'range', 'color'].includes(element.type)) {
+      return 'read-only';
+    }
+    return null;
+  }
+
   /**
-   * Check if an element is visible
-   * @param {Element} element - The element to check
-   * @returns {boolean} - Whether the element is visible
+   * Check whether an element has rendered box geometry (may still be offscreen).
+   * @param {Element} element
+   * @returns {boolean}
    */
-  function isElementVisible(element) {
-    if (!element) return false;
+  function isElementRendered(element) {
+    if (!element?.isConnected) return false;
 
     const style = window.getComputedStyle(element);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
@@ -352,9 +435,18 @@ if (window.__FILL_HELPER_INITIALIZED__) {
     }
 
     const rect = element.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) {
-      return false;
-    }
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  /**
+   * Check if an element is visible
+   * @param {Element} element - The element to check
+   * @returns {boolean} - Whether the element is visible
+   */
+  function isElementVisible(element) {
+    if (!isElementRendered(element)) return false;
+
+    const rect = element.getBoundingClientRect();
 
     // Check if element is within viewport
     if (
@@ -373,13 +465,31 @@ if (window.__FILL_HELPER_INITIALIZED__) {
     const elementAtPoint = document.elementFromPoint(centerX, centerY);
     if (!elementAtPoint) return false;
 
-    return element === elementAtPoint || element.contains(elementAtPoint);
+    let current = element;
+    while (current) {
+      if (current === elementAtPoint || current.contains(elementAtPoint)) {
+        return true;
+      }
+      const root = typeof current.getRootNode === 'function' ? current.getRootNode() : null;
+      if (root && root !== document && root.host) {
+        if (typeof root.elementFromPoint === 'function') {
+          const shadowHit = root.elementFromPoint(centerX, centerY);
+          if (shadowHit && shadowHit !== current && !current.contains(shadowHit)) {
+            return false;
+          }
+        }
+        current = root.host;
+      } else {
+        break;
+      }
+    }
+    return false;
   }
 
   // Listen for messages from the extension
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     if (request.action === 'fillElement') {
-      fillElement(request.selector, request.value, request.ref)
+      fillElement(request.selector, request.value, request.ref, request.keepFocus === true, request.submitToken, request.deadlineAt, request.permit)
         .then(sendResponse)
         .catch((error) => {
           sendResponse({
@@ -387,6 +497,9 @@ if (window.__FILL_HELPER_INITIALIZED__) {
           });
         });
       return true; // Indicates async response
+    } else if (request.action === 'focusFilledTarget') {
+      sendResponse({ success: window.__webpageFocusFilledTarget(request.submitToken) });
+      return false;
     } else if (request.action === 'chrome_fill_or_select_ping') {
       sendResponse({ status: 'pong' });
       return false;

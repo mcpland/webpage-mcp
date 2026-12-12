@@ -84,6 +84,16 @@ describe('resolveRunTargetTab background mode', () => {
     expect(tabsUpdate).toHaveBeenCalledWith(9, { url: 'https://example.com/next' });
   });
 
+  it('does not redirect a public flow to an unrelated active tab when its bound tab closes', async () => {
+    tabsGet.mockRejectedValue(new Error('No tab'));
+    tabsQuery.mockResolvedValue([tab({ id: 99 })]);
+    await expect(resolveRunTargetTab({
+      tabId: 7, startUrl: 'https://example.com/run', execution: { disallowLocalFilePages: true },
+    })).rejects.toThrow('Target tab 7 is no longer available');
+    expect(tabsUpdate).not.toHaveBeenCalled();
+    expect(tabsCreate).not.toHaveBeenCalled();
+  });
+
   it('rejects non-http startUrl values when public-page restrictions are enabled', async () => {
     await expect(
       resolveRunTargetTab({
@@ -99,7 +109,7 @@ describe('resolveRunTargetTab background mode', () => {
     expect(tabsUpdate).not.toHaveBeenCalled();
   });
 
-  it('closes a newly owned run tab when target resolution is cancelled', async () => {
+  it.each([false, true])('releases a newly owned tab on cancellation (stalled read: %s)', async (stalled) => {
     tabsQuery.mockResolvedValueOnce([tab()]).mockResolvedValueOnce([tab()]);
     tabsCreate.mockResolvedValue(
       tab({
@@ -117,6 +127,7 @@ describe('resolveRunTargetTab background mode', () => {
         url: 'https://example.com/new',
       }),
     );
+    if (stalled) tabsGet.mockImplementation(() => new Promise(() => {}));
     tabsRemove.mockResolvedValue(undefined);
     const controller = new AbortController();
 
@@ -126,7 +137,7 @@ describe('resolveRunTargetTab background mode', () => {
       execution: { backgroundTabs: true },
       signal: controller.signal,
     });
-    await vi.waitFor(() => expect(tabsCreate).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(tabsGet).toHaveBeenCalled());
     controller.abort();
 
     await expect(resolution).rejects.toMatchObject({ name: 'AbortError' });

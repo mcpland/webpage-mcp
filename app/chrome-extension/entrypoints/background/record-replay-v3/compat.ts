@@ -1,3 +1,5 @@
+import { readWithSignal } from '@/utils/read-with-signal';
+import { workflowTimeoutMs } from '@/utils/workflow-timeout';
 import type {
   Flow as CompatFlow,
   RunLogEntry,
@@ -24,12 +26,12 @@ import { validateReachableRuntimeNodes } from "./flows/runtime-validation";
 import { convertCompatFlowToV3 as convertCompatFlowDocumentToV3 } from "./storage/import/flow-convert";
 import { validateFlow } from "./storage/flows";
 import {
-  resolveRunTargetTab,
+  withRunTargetTab,
   type RunTargetPreference,
 } from "./run-target";
 import type { ExecutionFlags } from "@/entrypoints/background/replay-actions";
 
-const DEFAULT_RUN_TIMEOUT_MS = 60_000;
+
 const RUN_POLL_INTERVAL_MS = 150;
 
 export interface SaveFlowToV3Options {
@@ -570,7 +572,8 @@ export function buildCompatRunResult(
   };
 }
 
-export async function enqueueRunAndWait(input: {
+interface CompatRunInput {
+  deadlineAt?: number;
   flowId: FlowId;
   expectedRevision?: string;
   tabId?: number;
@@ -584,17 +587,40 @@ export async function enqueueRunAndWait(input: {
   endNodeId?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
-}): Promise<{ run: RunRecordV3; events: RunEvent[]; result: RunResult }> {
+}
+
+export async function enqueueRunAndWait(input: CompatRunInput) {
   throwIfRunAborted(input.signal);
-  const runtime = await ensureV3Runtime();
-  const resolvedTabId = await resolveRunTargetTab({
-    tabId: input.tabId,
-    tabTarget: input.tabTarget,
-    startUrl: input.startUrl,
-    refresh: input.refresh,
-    execution: input.execution,
-    signal: input.signal,
-  });
+  const timeoutMs = workflowTimeoutMs(input.timeoutMs);
+  const deadline = input.deadlineAt ?? Date.now() + timeoutMs;
+  const remaining = deadline - Date.now();
+  const timeoutError = () => new Error(`Workflow did not finish within ${timeoutMs}ms`);
+  if (remaining <= 0) throw timeoutError();
+  const setup = new AbortController();
+  const signal = input.signal ? AbortSignal.any([input.signal, setup.signal]) : setup.signal;
+  const timer = setTimeout(() => setup.abort(), Math.min(remaining, 2_147_483_647));
+  try {
+    const runtime = await readWithSignal(ensureV3Runtime, signal);
+    return await withRunTargetTab({ ...input, signal }, (tabId) => {
+      if (Date.now() >= deadline || setup.signal.aborted) throw timeoutError();
+      clearTimeout(timer);
+      return enqueueResolvedRunAndWait(input, runtime, tabId, deadline, timeoutMs);
+    });
+  } catch (error) {
+    if (setup.signal.aborted && !input.signal?.aborted) throw timeoutError();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function enqueueResolvedRunAndWait(
+  input: CompatRunInput,
+  runtime: V3Runtime,
+  resolvedTabId: number,
+  deadline: number,
+  timeoutMs: number,
+): Promise<{ run: RunRecordV3; events: RunEvent[]; result: RunResult }> {
   throwIfRunAborted(input.signal);
   const { runId } = await enqueueRun(
     {
@@ -607,15 +633,12 @@ export async function enqueueRunAndWait(input: {
       expectedRevision: input.expectedRevision,
       tabId: resolvedTabId,
       args: input.args,
-      execution: input.execution,
+      execution: { ...input.execution, deadlineAt: deadline },
       startNodeId: input.startNodeId as FlowV3["entryNodeId"] | undefined,
       stopBeforeNodeId: input.stopBeforeNodeId as FlowV3["entryNodeId"] | undefined,
       endNodeId: input.endNodeId as FlowV3["entryNodeId"] | undefined,
     },
   );
-
-  const timeoutMs = Math.max(1_000, input.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS);
-  const deadline = Date.now() + timeoutMs;
 
   let run: RunRecordV3 | null = null;
   try {
@@ -648,6 +671,7 @@ export async function enqueueRunAndWait(input: {
     throw error;
   }
 
+  await cancelRunAfterAbort(runtime, runId as RunId);
   throw new Error(`Run "${runId}" did not finish within ${timeoutMs}ms`);
 }
 
