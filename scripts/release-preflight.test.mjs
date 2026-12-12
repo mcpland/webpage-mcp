@@ -2268,7 +2268,7 @@ test("CI workflows use maintained runtimes and reviewed actions", async () => {
     "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c", // actions/download-artifact v8.0.1
     "fc06bc1257f339d1d5d8b3a19a8cae5388b55320", // pnpm/action-setup v5.0.0
     "2e1d749697dd1612b833dba4a722266286fbefcd", // browser-actions/setup-chrome v2.1.2
-    "718ea10b132b3b2eba29c1007bb80653f286566b", // softprops/action-gh-release v3.0.1
+    "88b783939ccdbabad21b9a37510aed7fad5f2e60", // softprops/action-gh-release v3.0.5
   ]);
   const references = workflows
     .flatMap((workflow) => actionReferences(workflow))
