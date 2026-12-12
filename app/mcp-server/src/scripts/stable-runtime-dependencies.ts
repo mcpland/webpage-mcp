@@ -1,13 +1,18 @@
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
 export const RUNTIME_NODE_MODULES_PATH_FILE = "node_modules_path.txt";
 export const RUNTIME_REQUIRED_MODULE_IDS = [
+  "@anthropic-ai/claude-agent-sdk",
+  "better-sqlite3",
+  "cross-spawn",
   "drizzle-orm",
   "drizzle-orm/sqlite-core",
-  "better-sqlite3",
+  "uuid",
+  "zod/v4",
 ] as const;
 
 const DEPENDENCY_LAYOUT_VERSION = 1;
@@ -588,6 +593,51 @@ function readDependencyGenerationMarker(
   }
 }
 
+export function currentClaudeExecutableId(): string | undefined {
+  if (!["arm64", "x64"].includes(process.arch)) return undefined;
+  if (!["darwin", "win32", "linux"].includes(process.platform))
+    return undefined;
+
+  let suffix = `${process.platform}-${process.arch}`;
+  if (process.platform === "linux") {
+    const report = process.report.getReport() as {
+      header?: { glibcVersionRuntime?: string };
+    };
+    if (!report.header?.glibcVersionRuntime) suffix += "-musl";
+  }
+  return `@anthropic-ai/claude-agent-sdk-${suffix}/${process.platform === "win32" ? "claude.exe" : "claude"}`;
+}
+
+function checkClaudeExecutable(
+  sdkPath: string,
+  executableId: string,
+  nodeModulesDir: string,
+): void {
+  try {
+    const executable = fs.realpathSync(
+      createRequire(sdkPath).resolve(executableId),
+    );
+    const stat = fs.statSync(executable);
+    if (
+      !isPathInside(nodeModulesDir, executable) ||
+      !stat.isFile() ||
+      stat.size === 0
+    ) {
+      throw new Error(
+        "Expected a non-empty executable inside the dependency generation",
+      );
+    }
+    fs.accessSync(
+      executable,
+      process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK,
+    );
+  } catch {
+    throw new Error(
+      `Missing or unusable Claude CLI ${executableId}. Install the SDK platform optional dependency.`,
+    );
+  }
+}
+
 function validateRuntimeDependencies(
   nodeModulesDir: string,
   loadNativeModule: boolean,
@@ -611,12 +661,50 @@ function validateRuntimeDependencies(
     }
   }
 
+  const executableId = currentClaudeExecutableId();
+  if (executableId) {
+    checkClaudeExecutable(
+      runtimeRequire.resolve("@anthropic-ai/claude-agent-sdk"),
+      executableId,
+      nodeModulesDir,
+    );
+  }
+
   if (loadNativeModule) {
-    const BetterSqlite3 = runtimeRequire("better-sqlite3") as new (
-      filename: string,
-    ) => { close: () => void };
-    const database = new BetterSqlite3(":memory:");
-    database.close();
+    const nativeValidation = spawnSync(
+      process.execPath,
+      [
+        "--input-type=commonjs",
+        "--eval",
+        [
+          'const { createRequire } = require("node:module");',
+          'const path = require("node:path");',
+          'const runtimeRequire = createRequire(path.join(process.argv[1], ".webpage-mcp-native-validator.cjs"));',
+          'const BetterSqlite3 = runtimeRequire("better-sqlite3");',
+          'const database = new BetterSqlite3(":memory:");',
+          "database.close();",
+        ].join("\n"),
+        nodeModulesDir,
+      ],
+      {
+        encoding: "utf8",
+        timeout: 30_000,
+        windowsHide: true,
+      },
+    );
+    if (nativeValidation.error) {
+      throw new Error(
+        `Unable to validate the stable better-sqlite3 runtime: ${nativeValidation.error.message}`,
+      );
+    }
+    if (nativeValidation.status !== 0) {
+      const details = `${nativeValidation.stderr || nativeValidation.stdout}`
+        .trim()
+        .slice(0, 4096);
+      throw new Error(
+        `Stable better-sqlite3 runtime validation exited with status ${String(nativeValidation.status)}${details ? `: ${details}` : ""}`,
+      );
+    }
   }
 }
 
@@ -883,7 +971,7 @@ export function getMissingStableRuntimeDependencies(
 
   try {
     const runtimeRequire = createRequire(entryPath);
-    return RUNTIME_REQUIRED_MODULE_IDS.filter((moduleId) => {
+    const missing: string[] = RUNTIME_REQUIRED_MODULE_IDS.filter((moduleId) => {
       try {
         runtimeRequire.resolve(moduleId, { paths: resolvePaths });
         return false;
@@ -891,6 +979,23 @@ export function getMissingStableRuntimeDependencies(
         return true;
       }
     });
+    const executableId = currentClaudeExecutableId();
+    if (executableId && !missing.includes("@anthropic-ai/claude-agent-sdk")) {
+      try {
+        const sdkPath = runtimeRequire.resolve(
+          "@anthropic-ai/claude-agent-sdk",
+          { paths: resolvePaths },
+        );
+        const generation = resolvePaths.find((root) =>
+          isPathInside(root, sdkPath),
+        );
+        if (!generation) throw new Error("SDK is outside the stable runtime");
+        checkClaudeExecutable(sdkPath, executableId, generation);
+      } catch {
+        missing.push(executableId);
+      }
+    }
+    return missing;
   } catch {
     return [...RUNTIME_REQUIRED_MODULE_IDS];
   }

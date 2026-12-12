@@ -1,3 +1,4 @@
+import { workflowTimeoutMs } from '@/utils/workflow-timeout';
 import { createErrorResponse } from '@/common/tool-handler';
 import { ERROR_MESSAGES } from '@/common/constants';
 import { readMcpBackgroundModeDefault } from '@/common/mcp-background-mode';
@@ -24,7 +25,8 @@ import {
 } from './flow-tools';
 import { recordingStartTool, recordingStatusTool, recordingStopTool } from './recording';
 import { getSessionContext, patchSessionContext } from '../session-context';
-import { runInTabQueue } from '../tab-queue';
+import { runInTabQueue, runInTabRequestQueue } from '../tab-queue';
+import { observePageChanges, pageChangeSettleMs, withPageChange } from './page-change';
 
 const tools = {
   ...browserTools,
@@ -65,6 +67,7 @@ const URL_PRIORITY_TOOLS = new Set<string>([
 // data) must never be interpreted as routing metadata.
 const TRUSTED_RESULT_TARGET_TOOLS = new Set<string>([
   TOOL_NAMES.BROWSER.NAVIGATE,
+  TOOL_NAMES.BROWSER.SWITCH_TAB,
   TOOL_NAMES.RECORD_REPLAY.FLOW_RUN,
 ]);
 // Tools whose `background` argument can be auto-populated from MCP Background Mode.
@@ -90,6 +93,13 @@ const BACKGROUND_DEFAULT_SUPPORTED_TOOLS = new Set<string>([
   TOOL_NAMES.BROWSER.KEYBOARD,
   TOOL_NAMES.RECORD_REPLAY.FLOW_RUN,
 ]);
+// Control tools resolve browser-level state that an in-flight page interaction
+// may be blocked on (a JavaScript dialog opened by a click, a download started
+// by a click). Queuing them behind that interaction would deadlock the tab.
+const TAB_QUEUE_EXEMPT_TOOLS = new Set<string>([
+  TOOL_NAMES.BROWSER.HANDLE_DIALOG,
+  TOOL_NAMES.BROWSER.HANDLE_DOWNLOAD,
+]);
 const MCP_CONTEXT_AWARE_TOOLS = new Set<string>([
   TOOL_NAMES.RECORD_REPLAY.WORKFLOW_DEBUG_VIEW,
   TOOL_NAMES.RECORD_REPLAY.WORKFLOW_STABILIZE,
@@ -113,6 +123,8 @@ const getLazyTool = async (toolName: string) => {
  * Tool call parameter interface
  */
 export interface ToolCallParam {
+  /** Deadline forwarded by workflow steps to pending browser input. */
+  deadlineAt?: number;
   name: string;
   args: any;
   signal?: AbortSignal;
@@ -142,6 +154,26 @@ function createToolAbortError(): Error {
 
 function throwIfToolAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw createToolAbortError();
+}
+
+/** The tab an interaction will act on: its tabId, else the active tab (as the tools pick it). */
+async function resolveObservedTabId(args: any): Promise<number | undefined> {
+  if (typeof args?.tabId === 'number') return args.tabId;
+  try {
+    const [tab] =
+      typeof args?.windowId === 'number'
+        ? await chrome.tabs.query({ active: true, windowId: args.windowId })
+        : await chrome.tabs.query({ active: true, currentWindow: true });
+    return typeof tab?.id === 'number' ? tab.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasSwitchTabSelector(args: any): boolean {
+  return [args?.url, args?.title].some(
+    (value) => typeof value === 'string' && value.trim() !== '',
+  );
 }
 
 function isTabScopedTool(toolName: string): boolean {
@@ -212,15 +244,26 @@ async function resolveExecutionTarget(
 ): Promise<ResolvedExecutionTarget> {
   const hasExplicitTabId = typeof args?.tabId === 'number';
   const hasExplicitWindowId = typeof args?.windowId === 'number';
-  if (hasExplicitTabId || hasExplicitWindowId) {
-    return {
-      tabId: hasExplicitTabId ? args.tabId : undefined,
-      windowId: hasExplicitWindowId ? args.windowId : undefined,
-    };
+  if (hasExplicitTabId) {
+    const tabId = toolName === TOOL_NAMES.RECORD_REPLAY.FLOW_RUN ? Math.floor(args.tabId) : args.tabId;
+    return { tabId, windowId: hasExplicitWindowId ? args.windowId : undefined };
+  }
+  if (hasExplicitWindowId) {
+    if (toolName === TOOL_NAMES.BROWSER.NAVIGATE && !shouldPreferWindowScopedExecution(toolName, args)) {
+      const [active] = await chrome.tabs.query({ active: true, windowId: args.windowId });
+      if (active?.id === undefined) throw new Error('Active tab not found');
+      return { tabId: active.id, windowId: args.windowId };
+    }
+    return { windowId: args.windowId };
   }
 
   const preferWindowScopedExecution = shouldPreferWindowScopedExecution(toolName, args);
   if (!isTabScopedTool(toolName)) return {};
+  if (toolName === TOOL_NAMES.BROWSER.SWITCH_TAB && hasSwitchTabSelector(args)) {
+    // The tool finds its tab by url/title; filling in the session's current
+    // tab as tabId would switch to that tab instead.
+    return {};
+  }
   if (toolName === TOOL_NAMES.RECORD_REPLAY.FLOW_RUN && args?.tabTarget === 'new') {
     // Respect explicit new-tab execution requests for flow runs.
     return {};
@@ -407,6 +450,8 @@ function extractSessionPatchFromResult(
  */
 export const handleCallTool = async (param: ToolCallParam) => {
   throwIfToolAborted(param.signal);
+  const flowTimeout = param.name === TOOL_NAMES.RECORD_REPLAY.FLOW_RUN ? workflowTimeoutMs(param.args?.timeoutMs) : undefined;
+  const deadlineAt = flowTimeout === undefined ? param.deadlineAt : Math.min(param.deadlineAt ?? Infinity, Date.now() + flowTimeout);
   let tool = toolsMap.get(param.name);
   if (!tool) {
     tool = await getLazyTool(param.name);
@@ -419,37 +464,82 @@ export const handleCallTool = async (param: ToolCallParam) => {
 
   const sessionId = param.meta?.mcpSessionId?.trim() || undefined;
   const instanceId = param.meta?.instanceId?.trim() || undefined;
-  const resolvedTarget = await resolveExecutionTarget(param.name, param.args, sessionId, instanceId);
-  throwIfToolAborted(param.signal);
-  const targetMergedArgs = mergeArgsWithResolvedTarget(param.args, resolvedTarget);
-  const shouldApplyMcpBackgroundDefault = param.meta?.source === 'mcp' || !!sessionId;
-  const mergedArgs = shouldApplyMcpBackgroundDefault
-    ? await mergeArgsWithDefaultBackground(param.name, targetMergedArgs)
-    : targetMergedArgs;
-  throwIfToolAborted(param.signal);
-
   try {
+    const resolvedTarget = await resolveExecutionTarget(param.name, param.args, sessionId, instanceId);
+    throwIfToolAborted(param.signal);
+    const targetMergedArgs = mergeArgsWithResolvedTarget(param.args, resolvedTarget);
+    const shouldApplyMcpBackgroundDefault = param.meta?.source === 'mcp' || !!sessionId;
+    const mergedArgs = shouldApplyMcpBackgroundDefault
+      ? await mergeArgsWithDefaultBackground(param.name, targetMergedArgs)
+      : targetMergedArgs;
+    throwIfToolAborted(param.signal);
+
     const executionContext =
-      param.signal ||
+      param.signal || deadlineAt !== undefined ||
       (param.meta &&
         (param.meta.clientCapabilities !== undefined || MCP_CONTEXT_AWARE_TOOLS.has(param.name)))
         ? {
+            ...(deadlineAt !== undefined ? { deadlineAt } : {}),
             ...(param.meta ? { meta: param.meta } : {}),
             ...(param.signal ? { signal: param.signal } : {}),
           }
         : undefined;
+    // MCP callers get a page-change summary on interactions; internal callers
+    // (workflow replay) skip the extra settle time.
+    const pageChangeSettle = shouldApplyMcpBackgroundDefault
+      ? pageChangeSettleMs(param.name, mergedArgs)
+      : undefined;
     const execute = async () => {
       throwIfToolAborted(param.signal);
-      const result = executionContext
-        ? await tool.execute(mergedArgs, executionContext)
-        : await tool.execute(mergedArgs);
+      const observedTabId =
+        pageChangeSettle === undefined ? undefined : await resolveObservedTabId(mergedArgs);
+      throwIfToolAborted(param.signal);
+      const observer =
+        observedTabId === undefined
+          ? undefined
+          : await observePageChanges(observedTabId, pageChangeSettle ?? 0, param.signal);
+      // Tool results stay untyped here, as before (callers read them loosely).
+      let result: any;
+      try {
+        throwIfToolAborted(param.signal);
+        result = executionContext
+          ? await tool.execute(mergedArgs, executionContext)
+          : await tool.execute(mergedArgs);
+        throwIfToolAborted(param.signal);
+        if (observer) {
+          if (result?.isError) observer.cancel();
+          else result = withPageChange(result, await observer.finish(result));
+        }
+      } finally {
+        observer?.cancel();
+      }
       throwIfToolAborted(param.signal);
       return result;
     };
-    const result =
-      typeof resolvedTarget.tabId === 'number'
-        ? await runInTabQueue(resolvedTarget.tabId, execute)
-        : await execute();
+    const tabId = resolvedTarget.tabId;
+    const executeForTarget = () => {
+      if (tabId === undefined || TAB_QUEUE_EXEMPT_TOOLS.has(param.name)) return execute();
+      const queueTimeout = flowTimeout === undefined ? undefined
+        : AbortSignal.timeout(Math.max(0, Math.min(deadlineAt! - Date.now(), 2_147_483_647)));
+      const waitSignal = queueTimeout && param.signal
+        ? AbortSignal.any([queueTimeout, param.signal]) : queueTimeout ?? param.signal;
+      // Once admitted, the flow owns this queue until its cancellation has settled.
+      const options = { signal: param.signal, waitSignal };
+      // A flow calls back into this router for individual steps. Holding the operation
+      // queue across the entire flow would make it wait for itself.
+      const runOperation = param.name === TOOL_NAMES.RECORD_REPLAY.FLOW_RUN
+        ? execute
+        : () => runInTabQueue(tabId, execute, { signal: param.signal });
+      return param.meta?.source || sessionId
+        ? runInTabRequestQueue(tabId, runOperation, options).catch(error => {
+            if (queueTimeout?.aborted && !param.signal?.aborted && error?.name === 'AbortError') {
+              throw new Error(`Workflow did not finish within ${flowTimeout}ms`);
+            }
+            throw error;
+          })
+        : runOperation();
+    };
+    const result = await executeForTarget();
 
     throwIfToolAborted(param.signal);
     if (sessionId && result?.isError !== true) {

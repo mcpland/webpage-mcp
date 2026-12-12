@@ -1,7 +1,14 @@
 import console from "node:console";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -19,6 +26,16 @@ function runNpm(args, cwd) {
       npm_config_ignore_scripts: "true",
     },
     stdio: "inherit",
+    windowsHide: true,
+  });
+}
+
+function runNode(args, cwd) {
+  return execFileSync(process.execPath, args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+    timeout: 30_000,
     windowsHide: true,
   });
 }
@@ -91,14 +108,43 @@ async function main() {
     }
 
     const runtimeRequire = createRequire(join(installedRoot, "package.json"));
-    runtimeRequire("./dist/mcp/register-tools.js");
+    const installedMcpSdk = join(
+      installRoot,
+      "node_modules",
+      "@modelcontextprotocol",
+      "sdk",
+    );
+    const hiddenMcpSdk = join(
+      installRoot,
+      "node_modules",
+      "@modelcontextprotocol",
+      ".sdk-bundle-smoke",
+    );
+    await rename(installedMcpSdk, hiddenMcpSdk);
     try {
-      runtimeRequire.resolve("@modelcontextprotocol/sdk/server/index.js");
-      throw new Error(
-        "bundled MCP SDK unexpectedly remained externally resolvable",
-      );
-    } catch (error) {
-      if (error?.code !== "MODULE_NOT_FOUND") throw error;
+      runtimeRequire("./dist/mcp/register-tools.js");
+      runtimeRequire("./dist/mcp/mcp-server-http.js");
+    } finally {
+      await rename(hiddenMcpSdk, installedMcpSdk);
+    }
+
+    const subcommandHelp = runNode(
+      [
+        join(installedRoot, "dist/cli.js"),
+        "webpage-mcp-server",
+        "--help",
+      ],
+      installRoot,
+    );
+    const standaloneHelp = runNode(
+      [join(installedRoot, "dist/mcp/mcp-server-http.js"), "--help"],
+      installRoot,
+    );
+    if (
+      !subcommandHelp.includes("Streamable HTTP") ||
+      !standaloneHelp.includes("Streamable HTTP")
+    ) {
+      throw new Error("installed remote MCP server commands failed their help smoke test");
     }
 
     runNpm(["audit", "--omit=dev", "--audit-level=low"], installRoot);

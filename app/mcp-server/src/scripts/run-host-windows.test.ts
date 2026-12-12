@@ -13,6 +13,8 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 const wrapperPath = join(process.cwd(), "src", "scripts", "run_host.bat");
+const wrapperProcessTimeoutMs = 30_000;
+const wrapperTestTimeoutMs = wrapperProcessTimeoutMs + 10_000;
 
 describe("Windows native host wrapper source", () => {
   it("does not enable delayed expansion or reparse executable paths with call", async () => {
@@ -22,6 +24,7 @@ describe("Windows native host wrapper source", () => {
     expect(source).not.toMatch(/enabledelayedexpansion/i);
     expect(source).not.toMatch(/^\s*call\s+/im);
     expect(source).not.toContain("echo Initial PATH: %PATH%");
+    expect(source).not.toContain("\\NUL");
   });
 });
 
@@ -48,9 +51,11 @@ describe.skipIf(process.platform !== "win32")(
         );
 
         const inheritedPath = process.env.PATH ?? "";
+        // `/s /c` needs the doubled outer quotes to reach cmd.exe verbatim;
+        // Node's default C argv escaping would insert backslashes instead.
         const result = spawnSync(
           process.env.ComSpec ?? "cmd.exe",
-          ["/d", "/s", "/c", `"${join(root, "run_host.bat")}"`],
+          ["/d", "/s", "/c", `""${join(root, "run_host.bat")}""`],
           {
             encoding: "utf8",
             env: {
@@ -60,12 +65,16 @@ describe.skipIf(process.platform !== "win32")(
               RUN_HOST_TEST_MARKER: markerPath,
               WEBPAGE_MCP_NODE_PATH: process.execPath,
             },
-            timeout: 30_000,
+            timeout: wrapperProcessTimeoutMs,
+            windowsVerbatimArguments: true,
           },
         );
 
         expect(result.error).toBeUndefined();
-        expect(result.status).toBe(0);
+        expect(
+          result.status,
+          `${result.stdout}\n${result.stderr}`.slice(0, 4096),
+        ).toBe(0);
         await expect(readFile(markerPath, "utf8")).resolves.toBe("ok");
 
         const logDir = join(root, "webpage-mcp", "logs");
@@ -81,6 +90,6 @@ describe.skipIf(process.platform !== "win32")(
       } finally {
         await rm(root, { recursive: true, force: true });
       }
-    });
+    }, wrapperTestTimeoutMs);
   },
 );

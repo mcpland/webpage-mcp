@@ -125,9 +125,20 @@
     return refId;
   }
 
+  // Text inside these elements is code or fallback markup, never visible copy.
+  const NON_TEXT_CONTAINERS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+  const visibleTextFilter = {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      return parent && NON_TEXT_CONTAINERS.has(String(parent.tagName || '').toUpperCase())
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT;
+    },
+  };
+
   function collectBoundedText(root, state, maximumBytes = MAX_ATTRIBUTE_BYTES) {
     if (!root) return '';
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, visibleTextFilter);
     let output = '';
     let current = walker.nextNode();
     let nodes = 0;
@@ -862,7 +873,9 @@
       return false;
     if (el.getAttribute('aria-hidden') === 'true') return false;
     if (!isVisible(el, state)) return false;
-    if (cfg.filter !== 'all') {
+    // scope "page" keeps elements outside the viewport (they are marked
+    // "offscreen"), so callers can find them without scroll-and-reread loops.
+    if (cfg.filter !== 'all' && cfg.scope !== 'page') {
       // Inactive/background tabs frequently report window.innerWidth/innerHeight
       // as 0 because Chrome does not allocate a layout viewport for hidden tabs.
       // Fall back to the document element's client size (which still reflects
@@ -952,11 +965,20 @@
    * Traverse DOM and build pageContent lines; collect ref map for interactive nodes.
    * @param {Element} el
    * @param {number} depth
-   * @param {{filter?: 'all'|'interactive', maxDepth?: number}} cfg
+   * @param {{filter?: 'all'|'interactive', maxDepth?: number, scope?: 'viewport'|'page'}} cfg
    * @param {string[]} out
    * @param {Array<{ref:string, selector:string, rect:{x:number,y:number,width:number,height:number}}>} refMap
    */
-  function traverse(el, depth, domDepth, cfg, out, refMap, state) {
+  /** Label from explicit naming attributes only (no aggregated subtree text). */
+  function explicitLabel(el) {
+    const aria = el.getAttribute('aria-label');
+    if (aria && aria.trim()) return cleanLineValue(aria);
+    const title = el.getAttribute('title');
+    if (title && title.trim()) return cleanLineValue(title);
+    return '';
+  }
+
+  function traverse(el, depth, domDepth, cfg, out, refMap, state, inheritedLabel = '') {
     const maxDepth =
       cfg && typeof cfg.maxDepth === 'number' ? cfg.maxDepth : MAX_DEPTH;
     if (state.stop || depth > maxDepth || !el || !el.tagName) return;
@@ -972,15 +994,37 @@
     if (state.visited.has(el)) return;
     state.visited.add(el);
     state.visitedCount++;
-    const include = shouldInclude(el, cfg, state) || depth === 0;
+    let include = shouldInclude(el, cfg, state) || depth === 0;
+    let role = '';
+    let label = '';
+    if (include) {
+      role = inferRole(el);
+      // The page root's aggregated text would just repeat everything below it.
+      label =
+        depth === 0 && cfg.rootIsBody && role === 'generic'
+          ? explicitLabel(el)
+          : inferLabel(el, state);
+      if (label) {
+        label = cleanLineValue(label, MAX_LINE_LABEL * 4).substring(0, MAX_LINE_LABEL);
+      }
+      // Generic wrappers with no name of their own, or that only repeat the
+      // text of the nearest listed ancestor, add lines but no information.
+      if (
+        depth > 0 &&
+        role === 'generic' &&
+        (!label || label === inheritedLabel) &&
+        !(/** @type {HTMLElement} */ (el).id) &&
+        !isInteractive(el)
+      ) {
+        include = false;
+      }
+    }
     if (include) {
       if (state.included >= MAX_INCLUDED_NODES) {
         markTreeTruncated(state, 'included_nodes');
         state.stop = true;
         return;
       }
-      const role = inferRole(el);
-      let label = inferLabel(el, state);
       const refId = ensureRef(el);
       if (state.layoutChecks >= MAX_LAYOUT_CHECKS) {
         markTreeTruncated(state, 'layout_checks');
@@ -993,10 +1037,20 @@
       const cy = Math.round(rect.top + rect.height / 2);
       let line = `${'  '.repeat(depth)}- ${role}`;
       if (label) {
-        label = cleanLineValue(label, MAX_LINE_LABEL * 4).substring(0, MAX_LINE_LABEL);
         line += ` "${label}"`;
       }
       line += ` [ref=${refId}] (x=${cx},y=${cy})`;
+      if (cfg.scope === 'page') {
+        const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+        const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+        if (
+          vw > 0 &&
+          vh > 0 &&
+          !(rect.top < vh && rect.bottom > 0 && rect.left < vw && rect.right > 0)
+        ) {
+          line += ' offscreen';
+        }
+      }
       if (/** @type {HTMLElement} */ (el).id)
         line += ` id="${cleanLineValue(/** @type {HTMLElement} */ (el).id)}"`;
       const href = el.getAttribute('href');
@@ -1060,6 +1114,7 @@
           out,
           refMap,
           state,
+          include ? label : inheritedLabel,
         );
         child = next;
       }
@@ -1079,6 +1134,7 @@
             out,
             refMap,
             state,
+            include ? label : inheritedLabel,
           );
           child = next;
         }
@@ -1091,14 +1147,17 @@
   /**
    * Generate tree and return
    * @param {'all'|'interactive'|null} filter
-   * @param {{maxDepth?: number, refId?: string}|undefined} options
+   * @param {{maxDepth?: number, refId?: string, scope?: 'viewport'|'page'}|undefined} options
    */
   function __generateAccessibilityTree(filter, options) {
     try {
       const start =
         performance && performance.now ? performance.now() : Date.now();
       const out = [];
-      const cfg = { filter: filter || undefined };
+      const cfg = {
+        filter: filter || undefined,
+        scope: options && options.scope === 'page' ? 'page' : 'viewport',
+      };
 
       // Clamp maxDepth to MAX_DEPTH to keep costs bounded
       if (options && Number.isFinite(options.maxDepth)) {
@@ -1139,6 +1198,7 @@
         }
       }
 
+      cfg.rootIsBody = root === document.body;
       if (root) traverse(root, 0, 0, cfg, out, refMap, state);
       for (const k in window.__claudeElementMap) {
         if (
@@ -1147,9 +1207,7 @@
         )
           delete window.__claudeElementMap[k];
       }
-      const pageContent = out
-        .filter((line) => !/^\s*- generic \[ref=ref_\d+\]$/.test(line))
-        .join('\n');
+      const pageContent = out.join('\n');
       const end =
         performance && performance.now ? performance.now() : Date.now();
       return {
@@ -1660,6 +1718,7 @@
         const result = __generateAccessibilityTree(request.filter || null, {
           maxDepth: request.depth,
           refId: request.refId,
+          scope: request.scope,
         });
         if (result && result.error) {
           sendResponse({ success: false, error: result.error });
@@ -1720,7 +1779,7 @@
                   return true;
                 }
                 // Bridge to child frame via postMessage with timeout
-                const reqId = `rrc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                const reqId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
                 const BRIDGE_TIMEOUT_MS = 5000; // 5 second timeout for iframe bridge
                 let responded = false;
                 let timeoutHandle = null;
@@ -1762,6 +1821,7 @@
                       sendResponse({
                         success: true,
                         ref: childRef,
+                        lookupId: reqId,
                         center,
                         href: truncateUtf8(
                           typeof data.href === 'string' ? data.href : '',
@@ -2278,6 +2338,10 @@
         }
       }
       if (request && request.action === 'focusByRef') {
+        if (Date.now() >= request.deadlineAt) {
+          sendResponse({ success: false, error: 'Focus operation timed out' });
+          return false;
+        }
         try {
           const ref = normalizeTargetInput(request.ref, 'ref', 128);
           const map = window.__claudeElementMap || {};
@@ -2432,7 +2496,7 @@
             }
             return;
           }
-          if (!data || data.type !== 'rr-bridge-ensure-ref') return;
+          if (!data || data.type !== 'rr-bridge-ensure-ref' || ev.source !== window.parent) return;
           const { selector, useText, isXPath, tagName } = data || {};
           const reqId = normalizeTargetInput(data.reqId, 'reqId', 128);
           const respond = (payload) => {
@@ -2523,6 +2587,7 @@
               return;
             }
             const refId = ensureRef(el);
+            window.__webpageFrameLookup = reqId;
             const rect = el.getBoundingClientRect();
             respond({
               success: true,

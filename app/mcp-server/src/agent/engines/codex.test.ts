@@ -37,6 +37,9 @@ import {
   writeCodexPromptToStdin,
 } from './codex';
 
+const EXPECTED_TERMINATION_SIGNAL: NodeJS.Signals =
+  process.platform === 'win32' ? 'SIGKILL' : 'SIGTERM';
+
 class CollectingWritable extends Writable {
   public readonly chunks: Buffer[] = [];
 
@@ -158,8 +161,8 @@ describe('buildCodexSandboxArgs', () => {
       expect(args).toEqual([
         '--sandbox',
         sandboxMode,
-        '--ask-for-approval',
-        'never',
+        '-c',
+        'approval_policy="never"',
       ]);
       expect(args).not.toContain('--dangerously-bypass-approvals-and-sandbox');
     },
@@ -191,8 +194,8 @@ describe('resolveCodexConfig', () => {
     expect(buildCodexSandboxArgs(resolved)).toEqual([
       '--sandbox',
       'workspace-write',
-      '--ask-for-approval',
-      'never',
+      '-c',
+      'approval_policy="never"',
     ]);
   });
 });
@@ -392,6 +395,12 @@ describe('CodexEngine prompt transport', () => {
     expect(spawnMock).toHaveBeenCalledTimes(1);
     const [, args, spawnOptions] = spawnMock.mock.calls[0];
     expect(args.at(-1)).toBe('-');
+    expect(engine.supportsMcp).toBe(true);
+    expect(args).toContain('approval_policy="never"');
+    expect(args).not.toContain('--ask-for-approval');
+    expect(args.find((arg: string) => arg.startsWith('mcp_servers.webpage_mcp.env='))).toContain(
+      '"WEBPAGE_MCP_INSTANCE_ID" = "test-instance"',
+    );
     expect(args.some((arg: string) => arg.includes('private prompt'))).toBe(false);
     expect(spawnOptions).toEqual(
       expect.objectContaining({
@@ -494,10 +503,12 @@ describe('CodexEngine prompt transport', () => {
     const isSettled = observeSettlement(execution);
 
     child.emit('spawn');
-    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
+    await vi.waitFor(() =>
+      expect(child.kill).toHaveBeenCalledWith(EXPECTED_TERMINATION_SIGNAL),
+    );
     expect(isSettled()).toBe(false);
 
-    child.emit('close', null, 'SIGTERM');
+    child.emit('close', null, EXPECTED_TERMINATION_SIGNAL);
     await expect(execution).rejects.toThrow(
       'failed to write prompt to stdin: broken pipe',
     );
@@ -516,10 +527,12 @@ describe('CodexEngine prompt transport', () => {
 
     child.emit('spawn');
     abortController.abort();
-    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
+    await vi.waitFor(() =>
+      expect(child.kill).toHaveBeenCalledWith(EXPECTED_TERMINATION_SIGNAL),
+    );
     expect(isSettled()).toBe(false);
 
-    child.emit('close', null, 'SIGTERM');
+    child.emit('close', null, EXPECTED_TERMINATION_SIGNAL);
     await expect(execution).rejects.toThrow('execution was cancelled');
   });
 
@@ -547,8 +560,10 @@ describe('CodexEngine prompt transport', () => {
       );
       child.stdout.write('{"type":"error"}\n');
 
-      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
-      child.emit('close', null, 'SIGTERM');
+      await vi.waitFor(() =>
+        expect(child.kill).toHaveBeenCalledWith(EXPECTED_TERMINATION_SIGNAL),
+      );
+      child.emit('close', null, EXPECTED_TERMINATION_SIGNAL);
       const rejection = await execution.then(
         () => null,
         (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
@@ -580,12 +595,14 @@ describe('CodexEngine prompt transport', () => {
           `${secretMarker}${'x'.repeat(CODEX_STDOUT_MAX_LINE_BYTES + 1)}`,
         );
 
-        await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
+        await vi.waitFor(() =>
+          expect(child.kill).toHaveBeenCalledWith(EXPECTED_TERMINATION_SIGNAL),
+        );
         expect(isSettled()).toBe(false);
         expect(parseSpy).not.toHaveBeenCalled();
         expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(secretMarker);
 
-        child.emit('close', null, 'SIGTERM');
+        child.emit('close', null, EXPECTED_TERMINATION_SIGNAL);
         await expect(execution).rejects.toThrow(
           `stdout line exceeds the ${CODEX_STDOUT_MAX_LINE_BYTES}-byte limit`,
         );
@@ -625,10 +642,12 @@ describe('CodexEngine prompt transport', () => {
 
     child.stdout.write(`${line}\n`);
 
-    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
+    await vi.waitFor(() =>
+      expect(child.kill).toHaveBeenCalledWith(EXPECTED_TERMINATION_SIGNAL),
+    );
     expect(isSettled()).toBe(false);
 
-    child.emit('close', null, 'SIGTERM');
+    child.emit('close', null, EXPECTED_TERMINATION_SIGNAL);
     await expect(execution).rejects.toThrow(expectedError);
   });
 

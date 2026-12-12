@@ -1,3 +1,4 @@
+import { runInTabRequestQueue } from "@/entrypoints/background/tab-queue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -131,6 +132,45 @@ describe("record-replay-v3 compat", () => {
     );
   });
 
+  it("includes initial tab loading in the global timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      asMock(chrome.tabs.query).mockResolvedValue([]);
+      asMock(chrome.tabs.create).mockResolvedValue({ id: 41 });
+      asMock(chrome.tabs.get).mockResolvedValue({ id: 41, url: "https://example.com/", status: "loading" });
+      const run = expect(enqueueRunAndWait({ flowId: "slow", tabTarget: "new",
+        startUrl: "https://example.com/", timeoutMs: 1000 })).rejects.toThrow("within 1000ms");
+      await vi.advanceTimersByTimeAsync(1001);
+      await run;
+      expect(mocks.enqueueRun).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("passes the global deadline to the active action and cancels a timed-out run on its bound tab", async () => {
+    vi.useFakeTimers();
+    try {
+      const runtime = createRuntime();
+      const cancel = vi.fn();
+      runtime.runners.set("run-1", { cancel });
+      runtime.storage.runs.get.mockResolvedValue({ id: "run-1", status: "running" });
+      mocks.bootstrapV3.mockResolvedValue(runtime);
+      asMock(chrome.tabs.get).mockResolvedValue({ id: 22, url: "https://example.com/", status: "complete" });
+      const deadlineAt = Date.now() + 1000;
+      const result = expect(enqueueRunAndWait({ flowId: "flow" as any, tabId: 22, timeoutMs: 1000 }))
+        .rejects.toThrow("did not finish within 1000ms");
+      await vi.advanceTimersByTimeAsync(1500);
+      await result;
+      expect(mocks.enqueueRun).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        tabId: 22, execution: expect.objectContaining({ deadlineAt }),
+      }));
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("cancels an active workflow runner when its originating request aborts", async () => {
     const runtime = createRuntime();
     const cancel = vi.fn();
@@ -243,6 +283,33 @@ describe("record-replay-v3 compat", () => {
       actor: "runtime",
       runId: "run-1",
     });
+  });
+
+  it("holds a new tab's public request queue from readiness through the last flow step", async () => {
+    const tab = { id: 99, url: "https://example.com/flow", status: "complete" };
+    asMock(chrome.tabs.query).mockResolvedValue([]);
+    asMock(chrome.tabs.create).mockResolvedValue(tab);
+    let ready!: (value: typeof tab) => void;
+    asMock(chrome.tabs.get).mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }))
+      .mockResolvedValue(tab);
+    const runtime = createRuntime();
+    let finish!: (value: { id: string; status: string }) => void;
+    runtime.storage.runs.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    mocks.bootstrapV3.mockResolvedValue(runtime);
+
+    const workflow = enqueueRunAndWait({ flowId: "flow-2" as any, tabTarget: "new", startUrl: tab.url });
+    await vi.waitFor(() => expect(ready).toBeTypeOf("function"));
+    const navigate = vi.fn(async () => {});
+    const competingRequest = runInTabRequestQueue(tab.id, navigate);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(navigate).not.toHaveBeenCalled();
+    ready(tab);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect(navigate).not.toHaveBeenCalled();
+    finish({ id: "run-1", status: "succeeded" });
+    expect((await workflow).run.status).toBe("succeeded");
+    await competingRequest;
+    expect(navigate).toHaveBeenCalledOnce();
   });
 
   it("creates a new tab for explicit new-tab execution before enqueueing the run", async () => {

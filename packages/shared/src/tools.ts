@@ -96,6 +96,43 @@ export const JAVASCRIPT_TOOL_LIMITS = Object.freeze({
   MAX_OUTPUT_BYTES: 1024 * 1024,
 });
 
+/**
+ * Shared `dialog` argument for actions that may open a JavaScript dialog.
+ */
+const DIALOG_RESPONSE_SCHEMA = {
+  description:
+    'How to answer a JavaScript dialog (alert/confirm/prompt/beforeunload) that this action opens: "accept", "dismiss", or { "action": "accept", "promptText": "..." }. Without it the action returns as soon as a dialog opens and reports it as `dialog`; answer it with chrome_handle_dialog.',
+  oneOf: [
+    { type: "string", enum: ["accept", "dismiss"] },
+    {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["accept", "dismiss"] },
+        promptText: { type: "string" },
+      },
+      required: ["action"],
+    },
+  ],
+};
+
+/**
+ * Shared `waitForDownload` argument for clicks that start a download.
+ */
+const WAIT_FOR_DOWNLOAD_SCHEMA = {
+  description:
+    'Wait for the download this click starts and return it as `download` (true, or { timeoutMs, filenameContains }; default timeout 30000ms). Replaces a separate chrome_handle_download call.',
+  oneOf: [
+    { type: "boolean" },
+    {
+      type: "object",
+      properties: {
+        timeoutMs: { type: "number", minimum: 1000, maximum: 300000 },
+        filenameContains: { type: "string" },
+      },
+    },
+  ],
+};
+
 export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.GET_WINDOWS_AND_TABS,
@@ -1213,7 +1250,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.READ_PAGE,
     description:
-      "Get an accessibility tree representation of visible elements on the current HTTP(S) page. Only returns elements that are visible in the viewport. Optionally filter for only interactive elements.\nTip: If the returned elements do not include the specific element you need, use the computer tool's screenshot (action=\"screenshot\") to capture the element's on-screen coordinates, then operate by coordinates.",
+      "Get an accessibility tree representation of visible elements on the current HTTP(S) page. By default only elements inside the viewport are returned; pass scope=\"page\" to include the whole page (elements outside the viewport are marked `offscreen`; act on them by ref, which scrolls them into view). Optionally filter for only interactive elements.\nThe tree covers the top frame; iframe contents are not inlined. When the page has iframes the result lists them in `frames` — pass a frameId to read one. Refs from an iframe are frame-qualified (e.g. \"f12:ref_3\") and work unchanged with every ref-accepting tool.\nTip: If the returned elements do not include the specific element you need, use the computer tool's screenshot (action=\"screenshot\") to capture the element's on-screen coordinates, then operate by coordinates.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1221,6 +1258,12 @@ export const TOOL_SCHEMAS: Tool[] = [
           type: "string",
           description:
             'Filter elements: "interactive" for such as  buttons/links/inputs only (default: all visible elements)',
+        },
+        scope: {
+          type: "string",
+          enum: ["viewport", "page"],
+          description:
+            'Which part of the page to include: "viewport" (default) or "page" for the whole document, so off-screen targets can be found without scrolling first.',
         },
         depth: {
           type: "number",
@@ -1230,7 +1273,12 @@ export const TOOL_SCHEMAS: Tool[] = [
         refId: {
           type: "string",
           description:
-            'Focus on the subtree rooted at this element refId (e.g., "ref_12"). The refId must come from a recent chrome_read_page response in the same tab (refs may expire).',
+            'Focus on the subtree rooted at this element refId (e.g., "ref_12", or "f5:ref_3" for an iframe ref). The refId must come from a recent chrome_read_page response in the same tab (refs may expire).',
+        },
+        frameId: {
+          type: "number",
+          description:
+            "Read this frame (a frameId from the `frames` list of a previous chrome_read_page result) instead of the top frame.",
         },
         tabId: {
           type: "number",
@@ -1253,7 +1301,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.COMPUTER,
     description:
-      "Use a mouse and keyboard to interact with an HTTP(S) browser tab, and take screenshots.\n* Whenever you intend to click on an element like an icon, you should consult a read_page to determine the ref of the element before moving the cursor.\n* If you tried clicking on a program or link but it failed to load, even after waiting, try screenshot and then adjusting your click location so that the tip of the cursor visually falls on the element that you want to click.\n* Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element. Don't click boxes on their edges unless asked.",
+      "Use a mouse and keyboard to interact with an HTTP(S) browser tab, and take screenshots.\n* Whenever you intend to click on an element like an icon, you should consult a read_page to determine the ref of the element before moving the cursor.\n* If you tried clicking on a program or link but it failed to load, even after waiting, try screenshot and then adjusting your click location so that the tip of the cursor visually falls on the element that you want to click.\n* Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element. Don't click boxes on their edges unless asked.\n* Clicks, keys and submits report navigation and new tabs as pageChange in the result.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1283,7 +1331,7 @@ export const TOOL_SCHEMAS: Tool[] = [
             y: { type: "number", description: "Y coordinate" },
           },
           description:
-            "Coordinates for actions (in screenshot space if a recent screenshot was taken, otherwise viewport). Required for click/scroll and as end point for drag.",
+            "Coordinates for actions (in screenshot space if a recent screenshot was taken, otherwise viewport). Required for coordinate clicks and as end point for drag; optional for scroll (defaults to the viewport center).",
         },
         startCoordinates: {
           type: "object",
@@ -1309,7 +1357,7 @@ export const TOOL_SCHEMAS: Tool[] = [
         text: {
           type: "string",
           description:
-            'Text to type (for action=type) or keys/chords separated by space (for action=key, e.g. "Backspace Enter" or "cmd+a")',
+            'Text to type (for action=type) or keys/chords separated by space (for action=key, e.g. "Backspace Enter" or "cmd+a"). action=key accepts named keys, single characters, and chords; unknown key names are rejected.',
         },
         repeat: {
           type: "number",
@@ -1349,10 +1397,20 @@ export const TOOL_SCHEMAS: Tool[] = [
           description:
             "Value to set for action=fill (string | boolean | number)",
         },
+        clear: {
+          type: "boolean",
+          description:
+            "For action=type: select and delete the focused field's current text before typing (with no text, just empties the field).",
+        },
+        submit: {
+          type: "boolean",
+          description:
+            "For action=type/fill/fill_form: press Enter afterwards to submit (fill_form presses it in the last field, and only when every field was filled). Use dialog to answer a confirm the submit opens.",
+        },
         elements: {
           type: "array",
           description:
-            "For action=fill_form: list of elements to fill (ref + value)",
+            "For action=fill_form: list of elements to fill, each with a ref or a selector plus a value. Per-element errors are reported in results; the call fails only when no element could be filled.",
           items: {
             type: "object",
             properties: {
@@ -1360,12 +1418,21 @@ export const TOOL_SCHEMAS: Tool[] = [
                 type: "string",
                 description: "Element ref from chrome_read_page",
               },
+              selector: {
+                type: "string",
+                description: "CSS selector or XPath (alternative to ref)",
+              },
+              selectorType: {
+                type: "string",
+                enum: ["css", "xpath"],
+                description: 'Type of selector (default: "css")',
+              },
               value: {
                 type: "string",
                 description: "Value to set (stringified if non-string)",
               },
             },
-            required: ["ref", "value"],
+            required: ["value"],
           },
         },
         width: {
@@ -1389,6 +1456,11 @@ export const TOOL_SCHEMAS: Tool[] = [
         duration: {
           type: "number",
           description: "Seconds to wait for action=wait (max 30s)",
+        },
+        dialog: DIALOG_RESPONSE_SCHEMA,
+        waitForDownload: {
+          ...WAIT_FOR_DOWNLOAD_SCHEMA,
+          description: `For left_click/right_click: ${WAIT_FOR_DOWNLOAD_SCHEMA.description}`,
         },
       },
       required: ["action"],
@@ -1529,6 +1601,26 @@ export const TOOL_SCHEMAS: Tool[] = [
           description:
             "Refresh the current active HTTP(S) tab instead of navigating to a URL. When true, the url parameter is ignored. Defaults to false",
         },
+        waitUntil: {
+          type: "string",
+          enum: ["load", "commit"],
+          description:
+            'When to return: "load" (default) waits until the page finished loading (up to 20s; the result reports `status` and a warning if it is still loading); "commit" returns as soon as the new URL is committed.',
+        },
+        includeSnapshot: {
+          description:
+            'Also return the page\'s accessibility tree (as chrome_read_page would) so it can be acted on without another call. true returns the interactive elements in the viewport; pass { "filter": "all" | "interactive", "scope": "viewport" | "page" } to customize.',
+          oneOf: [
+            { type: "boolean" },
+            {
+              type: "object",
+              properties: {
+                filter: { type: "string", enum: ["all", "interactive"] },
+                scope: { type: "string", enum: ["viewport", "page"] },
+              },
+            },
+          ],
+        },
       },
       required: [],
     },
@@ -1583,16 +1675,16 @@ export const TOOL_SCHEMAS: Tool[] = [
         storeBase64: {
           type: "boolean",
           description:
-            "return screenshot in base64 format (default: false) if you want to see the page, recommend set this to be true",
+            "Return the screenshot as an inline JPEG image (viewport CSS size up to 1568px on the long edge; 70% scale for fullPage/selector) so it can be viewed (default: true).",
         },
         fullPage: {
           type: "boolean",
-          description: "Store screenshot of the entire page (default: true)",
+          description: "Capture the entire page instead of the viewport (default: false)",
         },
         savePng: {
           type: "boolean",
           description:
-            "Save screenshot as PNG file (default: true)，if you want to see the page, recommend set this to be false, and set storeBase64 to be true",
+            "Also save the full-resolution screenshot as a PNG in Downloads (default: false; true when storeBase64 is false).",
         },
       },
       required: [],
@@ -1613,17 +1705,21 @@ export const TOOL_SCHEMAS: Tool[] = [
         url: {
           type: "string",
           description:
-            "Close tabs matching this HTTP(S) URL. Can be used instead of tabIds.",
+            "Close tabs with this exact HTTP(S) URL across windows, including path, query and fragment. Asterisks are literal.",
+        },
+        urlPattern: {
+          type: "string",
+          description: "Close all HTTP(S) tabs across windows matching this explicit Chrome match pattern. Use instead of url for wildcard matching.",
         },
         tabId: {
           type: "number",
           description:
-            "Target HTTP(S) tab ID to close when tabIds/url are omitted (default: current active tab).",
+            "Target HTTP(S) tab ID to close when tabIds/url/urlPattern are omitted (default: current active tab).",
         },
         windowId: {
           type: "number",
           description:
-            "Window ID to select the active HTTP(S) tab from when tabId/tabIds/url are omitted.",
+            "Window ID to select the active HTTP(S) tab from when tabId/tabIds/url/urlPattern are omitted.",
         },
       },
       required: [],
@@ -1631,7 +1727,8 @@ export const TOOL_SCHEMAS: Tool[] = [
   },
   {
     name: TOOL_NAMES.BROWSER.SWITCH_TAB,
-    description: "Switch to a specific HTTP(S) browser tab",
+    description:
+      "Switch to an HTTP(S) browser tab by tabId, or find it by url and/or title text (no need to list tabs first). Later tool calls target the selected tab.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1639,9 +1736,20 @@ export const TOOL_SCHEMAS: Tool[] = [
           type: "number",
           description: "The ID of the target HTTP(S) tab to switch to.",
         },
+        url: {
+          type: "string",
+          description:
+            "Instead of tabId: switch to the tab whose URL contains this text (case-insensitive). An exact URL match wins, otherwise the most recently used match; other matches are listed in the result.",
+        },
+        title: {
+          type: "string",
+          description:
+            "Instead of tabId: switch to the tab whose title contains this text (case-insensitive). Combined with url, a tab must match both.",
+        },
         windowId: {
           type: "number",
-          description: "The ID of the window where the tab is located.",
+          description:
+            "Only look for url/title matches in this window. The window holding the selected tab is focused unless background is true.",
         },
         background: {
           type: "boolean",
@@ -1649,7 +1757,7 @@ export const TOOL_SCHEMAS: Tool[] = [
             "Select the target tab for subsequent tool calls without activating the tab or focusing the window. Default: false. When the user has enabled MCP Background Mode, this defaults to true and an explicit false is ignored (the tab remains in the background).",
         },
       },
-      required: ["tabId"],
+      required: [],
     },
   },
   {
@@ -1732,7 +1840,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.NETWORK_CAPTURE,
     description:
-      'Unified network capture tool for HTTP(S) pages. Use action="start" to begin capturing, action="stop" to end and retrieve results. Set needResponseBody=true to capture response bodies (uses Debugger API, may conflict with DevTools). Default mode uses webRequest API (lightweight, no debugger conflict, but no response body).',
+      'Unified network capture tool for HTTP(S) pages. Use action="start" to begin capturing, action="stop" to end and retrieve results, or action="start" with durationMs to capture for a fixed time and get the results in the same call. Set needResponseBody=true to capture response bodies (uses Debugger API, may conflict with DevTools). Default mode uses webRequest API (lightweight, no debugger conflict, but no response body).',
     inputSchema: {
       type: "object",
       properties: {
@@ -1759,7 +1867,14 @@ export const TOOL_SCHEMAS: Tool[] = [
         inactivityTimeout: {
           type: "number",
           description:
-            "Stop after inactivity in milliseconds (default: 60000). Set 0 to disable.",
+            "Stop after this many milliseconds without new requests (default: 60000, minimum: 1000; never longer than maxCaptureTime).",
+        },
+        durationMs: {
+          type: "number",
+          minimum: 100,
+          maximum: 600000,
+          description:
+            'For action="start": capture for this many milliseconds, then stop and return the results in the same call (one-shot; combine with url to capture a page load). Returns early if the capture ends on its own (maxCaptureTime, inactivityTimeout). Other tools on the same tab wait until it finishes, so use separate start/stop calls to capture traffic caused by your own interactions.',
         },
         includeStatic: {
           type: "boolean",
@@ -1793,7 +1908,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.HANDLE_DOWNLOAD,
     description:
-      "Wait for a browser download and return sanitized details (id, filename basename, public source url when available, state, size). Local download paths and non-public source URLs are redacted.",
+      "Return a browser download with sanitized details (id, filename basename, public source url when available, state, size). The newest download started within the last 60s that was not reported before is returned right away; otherwise the next one is awaited. Prefer waitForDownload on the click that starts it. Local download paths and non-public source URLs are redacted.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1878,7 +1993,7 @@ export const TOOL_SCHEMAS: Tool[] = [
           type: "string",
           maxLength: 2048,
           description:
-            'Optional folder path or ID to limit search to a specific bookmark folder. Can be a path string (e.g., "Work/Projects") or a folder ID.',
+            'Limit the search to a folder by ID, unique folder name, or full path (e.g., "Bookmarks bar/Work/Projects").',
         },
       },
       required: [],
@@ -1903,7 +2018,7 @@ export const TOOL_SCHEMAS: Tool[] = [
         parentId: {
           type: "string",
           description:
-            'Parent folder path or ID to add the bookmark to. Can be a path string (e.g., "Work/Projects") or a folder ID. If not provided, adds to the "Bookmarks Bar" folder.',
+            'Parent folder ID, unique folder name, or full path (e.g., "Bookmarks bar/Work/Projects"). Defaults to the Bookmarks Bar.',
         },
         createFolder: {
           type: "boolean",
@@ -2068,7 +2183,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.CLICK,
     description:
-      "Click on an element in an HTTP(S) web page. Supports multiple targeting methods: CSS selector, XPath, element ref (from chrome_read_page), or viewport coordinates. More focused than chrome_computer for simple click operations.",
+      "Click on an element in an HTTP(S) web page. Supports multiple targeting methods: CSS selector, XPath, element ref (from chrome_read_page), or viewport coordinates. More focused than chrome_computer for simple click operations. If the action navigates the page or opens tabs, the result reports it as pageChange (navigated, url, title, newTabs).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2142,6 +2257,8 @@ export const TOOL_SCHEMAS: Tool[] = [
           type: "number",
           description: "Target frame ID for iframe support.",
         },
+        dialog: DIALOG_RESPONSE_SCHEMA,
+        waitForDownload: WAIT_FOR_DOWNLOAD_SCHEMA,
       },
       required: [],
     },
@@ -2149,7 +2266,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.FILL,
     description:
-      "Fill or select a form element on an HTTP(S) web page. Supports input, textarea, select, checkbox, and radio elements. Use CSS selector, XPath, or element ref to target the element.",
+      "Fill or select a form element on an HTTP(S) web page. Supports input, textarea, select, checkbox, and radio elements. Use CSS selector, XPath, or element ref to target the element. If the action navigates the page or opens tabs, the result reports it as pageChange (navigated, url, title, newTabs).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2190,6 +2307,15 @@ export const TOOL_SCHEMAS: Tool[] = [
           type: "boolean",
           description:
             "Fill without activating/focusing the target tab. Default: false for reliable focus and DOM interaction. When the user has enabled MCP Background Mode, this defaults to true and an explicit false is ignored.",
+        },
+        submit: {
+          type: "boolean",
+          description:
+            "Press Enter in the field after filling it, submitting search boxes, login forms and chat inputs in the same call (default: false).",
+        },
+        dialog: {
+          ...DIALOG_RESPONSE_SCHEMA,
+          description: `For submit=true: ${DIALOG_RESPONSE_SCHEMA.description}`,
         },
       },
       required: ["value"],
@@ -2257,14 +2383,14 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.KEYBOARD,
     description:
-      "Simulate keyboard input on an HTTP(S) web page. Supports single keys (Enter, Tab, Escape), key combinations (Ctrl+C, Ctrl+V), and text input. Can target a specific element or send to the focused element.",
+      "Simulate keyboard input on an HTTP(S) web page. Supports single keys (Enter, Tab, Escape), key combinations (Ctrl+C, Ctrl+V), and text input. Can target a specific element or send to the focused element. If the action navigates the page or opens tabs, the result reports it as pageChange (navigated, url, title, newTabs).",
     inputSchema: {
       type: "object",
       properties: {
         keys: {
           type: "string",
           description:
-            'Keys or key combinations to simulate. Examples: "Enter", "Tab", "Ctrl+C", "Shift+Tab", "Hello World".',
+            'A key, a key sequence, or text. Key sequences are space- or comma-separated named keys and chords, e.g. "Enter", "Shift+Tab", "Ctrl+A Backspace", "Tab,Tab,Enter". Any other input, such as "Hello World" or "Hello, World", is typed literally. On macOS, Ctrl/Cmd+A/C/X/V/Z run the matching editing command (select all, copy, cut, paste, undo).',
         },
         selector: {
           type: "string",
@@ -2300,6 +2426,7 @@ export const TOOL_SCHEMAS: Tool[] = [
           description:
             "Send keys without activating/focusing the target tab. Default: false so keyboard input reaches the expected page. When the user has enabled MCP Background Mode, this defaults to true and an explicit false is ignored.",
         },
+        dialog: DIALOG_RESPONSE_SCHEMA,
       },
       required: ["keys"],
     },
@@ -2307,7 +2434,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.CONSOLE,
     description:
-      "Capture console output from an HTTP(S) browser tab. Supports snapshot mode (default; one-time capture with ~2s wait) and buffer mode (persistent per-tab buffer you can read/clear instantly without waiting).",
+      "Capture console output from an HTTP(S) browser tab. Supports snapshot mode (default; one-time capture of messages logged so far plus a short listening window, see waitMs) and buffer mode (persistent per-tab buffer you can read/clear instantly without waiting).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2386,6 +2513,13 @@ export const TOOL_SCHEMAS: Tool[] = [
           description:
             "Limit returned console messages (hard maximum: 500). In snapshot mode this is an alias for maxMessages; in buffer mode it limits returned messages from the buffer.",
         },
+        waitMs: {
+          type: "number",
+          minimum: 0,
+          maximum: 10000,
+          description:
+            "Snapshot mode only: how long to keep listening for new messages after the ones logged so far are replayed (default 2000). Use 0 for an immediate snapshot.",
+        },
       },
       required: [],
     },
@@ -2436,7 +2570,7 @@ export const TOOL_SCHEMAS: Tool[] = [
   {
     name: TOOL_NAMES.BROWSER.HANDLE_DIALOG,
     description:
-      "Handle JavaScript dialogs (alert/confirm/prompt) on an HTTP(S) browser tab via CDP",
+      "Accept or dismiss the JavaScript dialog (alert/confirm/prompt/beforeunload) open on an HTTP(S) tab. Click and key actions report a dialog they open as `dialog`; answer it here, or pass dialog: \"accept\" | \"dismiss\" to the action to answer it in the same call.",
     inputSchema: {
       type: "object",
       properties: {

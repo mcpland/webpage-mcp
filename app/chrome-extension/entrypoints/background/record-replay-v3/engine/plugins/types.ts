@@ -18,13 +18,14 @@ import type { ExecutionFlags } from '@/entrypoints/background/replay-actions';
  * Schema Type
  * @description Use Zod for configuration verification
  */
-export type Schema<T> = z.ZodType<T, z.ZodTypeDef, unknown>;
+export type Schema<T> = z.ZodType<T>;
 
 /**
  * node execution context
  * @description The runtime context provided to the node executor
  */
 export interface NodeExecutionContext {
+  signal?: AbortSignal;
   /** Run ID */
   runId: RunId;
   /** Flow Definition (snapshot) */
