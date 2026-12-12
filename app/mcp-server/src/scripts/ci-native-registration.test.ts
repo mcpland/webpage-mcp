@@ -31,7 +31,7 @@ describe('macOS native registration CI smoke', () => {
 
     expect(job).toMatch(/runs-on:\s*macos-latest/);
     expect(job).toMatch(
-      /actions\/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e[\s\S]*?node-version:\s*24/,
+      /actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce[\s\S]*?node-version:\s*24/,
     );
     expect(job).toMatch(/pnpm --dir app\/mcp-server pack --pack-destination/);
     expect(job).toMatch(/npm install --global --foreground-scripts "\$PACKAGE_TGZ"/);
