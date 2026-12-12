@@ -54,10 +54,17 @@ describe("stable runtime dependencies", () => {
   const temporaryDirectories: string[] = [];
 
   afterEach(async () => {
+    // On Windows the SDK's CLI can briefly hold its working directory open
+    // after the smoke process exits. A persistent lock must still fail cleanup.
     await Promise.all(
-      temporaryDirectories
-        .splice(0)
-        .map((directory) => fs.rm(directory, { recursive: true, force: true })),
+      temporaryDirectories.splice(0).map((directory) =>
+        fs.rm(directory, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 200,
+        }),
+      ),
     );
   });
 
