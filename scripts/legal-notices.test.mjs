@@ -96,7 +96,7 @@ test("reviewed legal notices match package metadata and vendored boundaries", as
     true,
   );
   assert.equal(
-    extensionInventory.components.has("@img/sharp-win32-ia32@0.35.4"),
+    extensionInventory.components.has("@img/sharp-win32-ia32@0.35.5"),
     true,
   );
 
@@ -122,9 +122,13 @@ test("reviewed legal notices match package metadata and vendored boundaries", as
     mcpInventory.components.get("@anthropic-ai/sdk@0.116.0").concludedLicense,
     "MIT",
   );
+  const standardwebhooks = mcpInventory.components.get(
+    "standardwebhooks@1.4.2",
+  );
+  assert.deepEqual(standardwebhooks.review, []);
   assert.deepEqual(
-    mcpInventory.components.get("standardwebhooks@1.1.1").review,
-    ["metadata-license-only"],
+    standardwebhooks.licenseEvidence.map(({ path }) => path),
+    ["LICENSE"],
   );
   assert.deepEqual(mcpInventory.components.get("drizzle-orm@0.45.2").review, [
     "metadata-license-only",
@@ -143,7 +147,7 @@ test("reviewed legal notices match package metadata and vendored boundaries", as
   ]);
   assert.ok(
     extensionInventory.components
-      .get("@img/sharp-libvips-linux-x64@1.3.3")
+      .get("@img/sharp-libvips-linux-x64@1.3.4")
       .review.includes("sharp-lgpl-platform"),
   );
   assert.ok(

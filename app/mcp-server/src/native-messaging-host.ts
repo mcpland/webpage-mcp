@@ -17,9 +17,12 @@ import { TIMEOUTS } from './constant';
 import fileHandler from './file-handler';
 import type { RealtimeEvent } from './agent/types';
 import {
+  assertNativeSocketPathFits,
   ensureNativeSocketParentDir,
   getLegacyNativeSocketPath,
   getNativeSocketPath,
+  hasExplicitNativeSocketConfig,
+  isNativeSocketPathWithinLimit,
 } from './ipc/socket-path';
 import {
   constantTimeTokenEquals,
@@ -314,6 +317,7 @@ export class NativeMessagingHost {
     const socketPath = getNativeSocketPath();
 
     if (process.platform !== 'win32') {
+      assertNativeSocketPathFits(socketPath);
       ensureNativeSocketParentDir(socketPath);
       const preparation = await prepareUnixSocketPath(socketPath);
       if (preparation === 'active') {
@@ -322,7 +326,11 @@ export class NativeMessagingHost {
 
       // Best-effort cleanup for legacy tmp socket path from older builds.
       const legacySocketPath = getLegacyNativeSocketPath();
-      if (!process.env.WEBPAGE_MCP_NATIVE_SOCKET?.trim() && legacySocketPath !== socketPath) {
+      if (
+        !hasExplicitNativeSocketConfig() &&
+        legacySocketPath !== socketPath &&
+        isNativeSocketPathWithinLimit(legacySocketPath)
+      ) {
         await prepareUnixSocketPath(legacySocketPath).catch(() => {
           // Never disturb an active listener or unrelated entry at the legacy path.
         });

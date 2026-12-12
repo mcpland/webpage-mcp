@@ -22,7 +22,17 @@ interface NetworkCaptureToolParams {
   windowId?: number;
   background?: boolean;
   all?: boolean;
+  durationMs?: number;
 }
+
+interface NetworkCaptureExecutionContext {
+  signal?: AbortSignal;
+}
+
+const ONE_SHOT_MIN_DURATION_MS = 100;
+/** Keeps the capture's own time limit from racing the one-shot's explicit stop. */
+const ONE_SHOT_STOP_MARGIN_MS = 5_000;
+const ONE_SHOT_POLL_MS = 200;
 
 const NETWORK_CAPTURE_PUBLIC_PAGE_ERROR =
   'Only http:// and https:// pages are supported by chrome_network_capture';
@@ -35,6 +45,25 @@ function hasDisallowedPublicPageScheme(url: string): boolean {
 
   const protocol = match[1]?.toLowerCase();
   return protocol !== 'http' && protocol !== 'https';
+}
+
+function normalizePublicCaptureUrl(rawUrl: unknown): string | undefined | Error {
+  if (rawUrl === undefined || rawUrl === null) return undefined;
+  if (typeof rawUrl !== 'string') return new Error(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return new Error(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
+  if (utf8ByteLength(trimmed) > NETWORK_CAPTURE_LIMITS.maxUrlBytes) {
+    return new Error('Network capture URL is too long.');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return new Error(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
+    }
+  } catch {
+    return new Error(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
+  }
+  return trimmed;
 }
 
 /**
@@ -141,6 +170,58 @@ function isDebuggerCaptureActive(): boolean {
   return captureData instanceof Map && captureData.size > 0;
 }
 
+function parseJsonObject(text: string | undefined): Record<string, unknown> | undefined {
+  if (typeof text !== 'string') return undefined;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the capture started on this tab is still recording (not stopped or auto-stopped). */
+function isTabCaptureRecording(tabId: number, backend: NetworkCaptureBackend): boolean {
+  const owner = backend === 'debugger' ? networkDebuggerStartTool : networkCaptureStartTool;
+  const captureData = (owner as unknown as { captureData?: Map<number, unknown> }).captureData;
+  return captureData instanceof Map && captureData.has(tabId);
+}
+
+/**
+ * Resolve after durationMs, or earlier when the capture ends on its own
+ * (maxCaptureTime, inactivityTimeout, tab closed) or the tool call is aborted.
+ */
+function waitForOneShotCapture(
+  tabId: number,
+  backend: NetworkCaptureBackend,
+  durationMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + durationMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const tick = (): void => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0 || !isTabCaptureRecording(tabId, backend)) {
+        finish();
+        return;
+      }
+      timer = setTimeout(tick, Math.min(ONE_SHOT_POLL_MS, remaining));
+    };
+    if (signal?.aborted) {
+      finish();
+      return;
+    }
+    signal?.addEventListener('abort', finish, { once: true });
+    timer = setTimeout(tick, Math.min(ONE_SHOT_POLL_MS, durationMs));
+  });
+}
+
 /**
  * Check if webRequest-based capture is active
  */
@@ -161,10 +242,16 @@ function isWebRequestCaptureActive(): boolean {
 class NetworkCaptureTool extends BaseBrowserToolExecutor {
   name = TOOL_NAMES.BROWSER.NETWORK_CAPTURE;
 
-  async execute(args: NetworkCaptureToolParams): Promise<ToolResult> {
+  async execute(
+    args: NetworkCaptureToolParams,
+    context?: NetworkCaptureExecutionContext,
+  ): Promise<ToolResult> {
     const action = args?.action;
     if (action !== 'start' && action !== 'stop') {
       return createErrorResponse('Parameter [action] is required and must be one of: start, stop');
+    }
+    if (args.durationMs !== undefined && action !== 'start') {
+      return createErrorResponse('durationMs is only supported with action="start".');
     }
 
     const wantBody = args?.needResponseBody === true;
@@ -172,10 +259,72 @@ class NetworkCaptureTool extends BaseBrowserToolExecutor {
     const webActive = isWebRequestCaptureActive();
 
     if (action === 'start') {
+      if (args.durationMs !== undefined) {
+        return this.handleOneShot(args, wantBody, debuggerActive, webActive, context?.signal);
+      }
       return this.handleStart(args, wantBody, debuggerActive, webActive);
     }
 
     return this.handleStop(args, debuggerActive, webActive);
+  }
+
+  /**
+   * start -> wait -> stop in a single call, so capturing the traffic of a page
+   * load (or of a page's own polling) takes one tool call instead of three.
+   */
+  private async handleOneShot(
+    args: NetworkCaptureToolParams,
+    wantBody: boolean,
+    debuggerActive: boolean,
+    webActive: boolean,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
+    const durationMs = args.durationMs;
+    if (
+      typeof durationMs !== 'number' ||
+      !Number.isFinite(durationMs) ||
+      durationMs < ONE_SHOT_MIN_DURATION_MS ||
+      durationMs > NETWORK_CAPTURE_LIMITS.maxCaptureTimeMs
+    ) {
+      return createErrorResponse(
+        `durationMs must be a number between ${ONE_SHOT_MIN_DURATION_MS} and ${NETWORK_CAPTURE_LIMITS.maxCaptureTimeMs}.`,
+      );
+    }
+
+    const startResult = await this.handleStart(
+      {
+        ...args,
+        maxCaptureTime: args.maxCaptureTime ?? durationMs + ONE_SHOT_STOP_MARGIN_MS,
+      },
+      wantBody,
+      debuggerActive,
+      webActive,
+    );
+    if (startResult.isError) return startResult;
+    const tabId = parseJsonObject(getFirstText(startResult))?.tabId;
+    if (typeof tabId !== 'number') return startResult;
+
+    const backend: NetworkCaptureBackend = wantBody ? 'debugger' : 'webRequest';
+    const startedAt = Date.now();
+    // Even when the wait is cut short (abort), stop the capture so it is not left running.
+    await waitForOneShotCapture(tabId, backend, Math.floor(durationMs), signal);
+    const waitedMs = Date.now() - startedAt;
+
+    const stopResult = await this.handleStop(
+      { action: 'stop', tabId, needResponseBody: wantBody },
+      isDebuggerCaptureActive(),
+      isWebRequestCaptureActive(),
+    );
+    // Clean up any child tabs that inherited capture from this root tab so
+    // subsequent start calls are not blocked by leaked background captures.
+    const owner = backend === 'debugger' ? networkDebuggerStartTool : networkCaptureStartTool;
+    const stopLineage = (
+      owner as unknown as { stopLineageCaptures?: (rootTabId: number) => Promise<void> }
+    ).stopLineageCaptures;
+    if (typeof stopLineage === 'function') {
+      await stopLineage.call(owner, tabId).catch(() => {});
+    }
+    return decorateJsonResult(stopResult, { oneShot: true, durationMs, waitedMs });
   }
 
   private async handleStart(
@@ -192,20 +341,22 @@ class NetworkCaptureTool extends BaseBrowserToolExecutor {
       );
     }
 
-    if (typeof args.url === 'string' && hasDisallowedPublicPageScheme(args.url)) {
-      return createErrorResponse(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
-    }
-    if (
-      typeof args.url === 'string' &&
-      utf8ByteLength(args.url) > NETWORK_CAPTURE_LIMITS.maxUrlBytes
-    ) {
-      return createErrorResponse('Network capture URL is too long.');
+    const normalizedUrl = normalizePublicCaptureUrl(args.url);
+    if (normalizedUrl instanceof Error) {
+      return createErrorResponse(normalizedUrl.message);
     }
 
-    const explicitTab = await this.tryGetTab(args.tabId);
-    const targetTab = explicitTab || (await this.getActiveTabInWindow(args.windowId));
-    if (targetTab?.url && hasDisallowedPublicPageScheme(String(targetTab.url))) {
-      return createErrorResponse(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
+    // With a url the capture runs on that (already validated) page, so the tab's
+    // current page, such as a fresh browser's new-tab page, does not matter.
+    if (!normalizedUrl) {
+      const explicitTab = await this.tryGetTab(args.tabId);
+      if (args.tabId !== undefined && !explicitTab) {
+        return createErrorResponse(`Target tab ${args.tabId} is no longer available`);
+      }
+      const targetTab = explicitTab || (await this.getActiveTabInWindow(args.windowId));
+      if (targetTab?.url && hasDisallowedPublicPageScheme(String(targetTab.url))) {
+        return createErrorResponse(NETWORK_CAPTURE_PUBLIC_PAGE_ERROR);
+      }
     }
 
     const delegate = wantBody ? networkDebuggerStartTool : networkCaptureStartTool;
@@ -213,7 +364,7 @@ class NetworkCaptureTool extends BaseBrowserToolExecutor {
     const timings = normalizeCaptureTimings(args);
 
     const result = await delegate.execute({
-      url: args.url,
+      url: normalizedUrl,
       maxCaptureTime: timings.maxCaptureTime,
       inactivityTimeout: timings.inactivityTimeout,
       includeStatic: args.includeStatic,

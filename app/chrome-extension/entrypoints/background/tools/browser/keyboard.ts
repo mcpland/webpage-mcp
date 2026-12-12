@@ -4,12 +4,28 @@ import { TOOL_NAMES } from 'webpage-mcp-shared';
 import { TOOL_MESSAGE_TYPES } from '@/common/message-types';
 import { TIMEOUTS, ERROR_MESSAGES } from '@/common/constants';
 import { hasDisallowedPublicUrlScheme } from './common';
+import { inputSignal, withInputPermit, type BrowserInputContext } from '@/utils/browser-input';
 import { cdpSessionManager } from '@/utils/cdp-session-manager';
+import { runInNativeKeyQueue } from '../../tab-queue';
+import { readWithSignal } from '@/utils/read-with-signal';
+import { trackChord, type PendingKeyRelease } from '@/utils/cancelled-keys';
+import { releaseFocusedKeys, type NativeKeyRelease } from '@/utils/cdp-key-release';
+import { dispatchKeyStroke, MODIFIER_KEYS, modifierBitForKey, parseKeyboardInput, type KeyboardStep, type KeyStroke } from '@/utils/cdp-keyboard';
+import {
+  CdpUnavailableError,
+  PageUnresponsiveError,
+  isTimeoutError,
+  withTimeout,
+  pendingDialogHint,
+  runCdpInputWithDialogs,
+  type CdpInputResult,
+} from '@/utils/cdp-input';
+import { parseDialogResponse, type DialogResponse } from '@/utils/dialog-tracker';
 import {
   isCompositeSelector,
-  normalizeBrowserTargetRef,
   normalizeBrowserTargetSelector,
   resolveFrameIdForMessageResult,
+  resolveRefTarget,
 } from './target-resolution';
 
 interface KeyboardToolParams {
@@ -22,181 +38,114 @@ interface KeyboardToolParams {
   windowId?: number; // when no tabId, pick active tab from this window
   frameId?: number; // target frame id for iframe support
   background?: boolean; // when true, do not activate tab or focus window
+  dialog?: unknown; // how to answer a JavaScript dialog the keys open
 }
-
-const KEY_MODIFIER_MASKS: Record<string, number> = {
-  alt: 1,
-  ctrl: 2,
-  control: 2,
-  meta: 4,
-  cmd: 4,
-  command: 4,
-  win: 4,
-  windows: 4,
-  shift: 8,
-};
-
-const KEY_ALIASES: Record<
-  string,
-  { key: string; code?: string; text?: string }
-> = {
-  enter: { key: 'Enter', code: 'Enter' },
-  return: { key: 'Enter', code: 'Enter' },
-  backspace: { key: 'Backspace', code: 'Backspace' },
-  delete: { key: 'Delete', code: 'Delete' },
-  tab: { key: 'Tab', code: 'Tab' },
-  escape: { key: 'Escape', code: 'Escape' },
-  esc: { key: 'Escape', code: 'Escape' },
-  space: { key: ' ', code: 'Space', text: ' ' },
-  pageup: { key: 'PageUp', code: 'PageUp' },
-  pagedown: { key: 'PageDown', code: 'PageDown' },
-  home: { key: 'Home', code: 'Home' },
-  end: { key: 'End', code: 'End' },
-  arrowup: { key: 'ArrowUp', code: 'ArrowUp' },
-  arrowdown: { key: 'ArrowDown', code: 'ArrowDown' },
-  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft' },
-  arrowright: { key: 'ArrowRight', code: 'ArrowRight' },
-};
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function normalizeTokens(keys: string): string[] {
-  return keys
-    .split(',')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
+async function dispatchNativeStroke(
+  tabId: number, stroke: KeyStroke, signal?: AbortSignal, callerSignal?: AbortSignal,
+) {
+  const method = 'Input.dispatchKeyEvent';
+  if (!callerSignal || (!stroke.modifiers.length && !modifierBitForKey(stroke.key.key))) {
+    return dispatchKeyStroke(event => callerSignal
+      ? cdpSessionManager.sendCommand(tabId, method, event, callerSignal)
+      : cdpSessionManager.sendCommand(tabId, method, event), stroke, { signal });
+  }
 
-function resolveKeyDef(token: string): {
-  key: string;
-  code?: string;
-  text?: string;
-} {
-  const normalized = token.trim().toLowerCase();
-  if (KEY_ALIASES[normalized]) {
-    return KEY_ALIASES[normalized];
-  }
-  if (/^f([1-9]|1[0-2])$/.test(normalized)) {
-    return { key: normalized.toUpperCase(), code: normalized.toUpperCase() };
-  }
-  if (normalized.length === 1) {
-    const upper = normalized.toUpperCase();
-    return { key: upper, code: `Key${upper}`, text: normalized };
-  }
-  return { key: token.trim() };
-}
-
-function getModifierMask(modifiers: string[]): number {
-  return modifiers.reduce(
-    (mask, modifier) => mask | (KEY_MODIFIER_MASKS[modifier] || 0),
-    0,
-  );
-}
-
-async function dispatchSimpleKey(tabId: number, token: string): Promise<void> {
-  const def = resolveKeyDef(token);
-  if (def.text && def.text.length === 1) {
-    await cdpSessionManager.sendCommand(tabId, 'Input.insertText', {
-      text: def.text,
-    });
-    return;
-  }
-  await cdpSessionManager.sendCommand(tabId, 'Input.dispatchKeyEvent', {
-    type: 'rawKeyDown',
-    key: def.key,
-    code: def.code,
-    text: def.text,
+  const token = crypto.randomUUID();
+  const codes = [stroke.key.code, ...stroke.modifiers.map(modifier => MODIFIER_KEYS[modifier].code)];
+  const track = (releases: PendingKeyRelease[] | null) => chrome.scripting.executeScript({
+    target: { tabId, allFrames: true }, world: 'ISOLATED', injectImmediately: true,
+    func: trackChord, args: [token, codes, releases],
   });
-  await cdpSessionManager.sendCommand(tabId, 'Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: def.key,
-    code: def.code,
-  });
-}
-
-async function dispatchChord(tabId: number, chord: string): Promise<void> {
-  const parts = chord
-    .split('+')
-    .map((item) => item.trim())
-    .filter(Boolean);
-  const modifiers: string[] = [];
-  let keyToken = '';
-
-  for (const part of parts) {
-    const normalized = part.toLowerCase();
-    if (normalized in KEY_MODIFIER_MASKS) {
-      modifiers.push(normalized);
-    } else {
-      keyToken = part;
-    }
+  const releases = new Map<string, NativeKeyRelease>();
+  try {
+    // A stalled sibling must not prevent a chord from reaching the focused document.
+    await readWithSignal(() => track(null), AbortSignal.any([callerSignal, AbortSignal.timeout(250)]))
+      .catch(() => callerSignal.throwIfAborted());
+    await dispatchKeyStroke(event => {
+      const timestamp = Date.now();
+      const code = String(event.code);
+      return cdpSessionManager.sendCommand(tabId, method, { ...event, timestamp: timestamp / 1000 }, callerSignal, () => {
+        if (event.type === 'keyUp') releases.delete(code);
+        else releases.set(code, {
+          code, timestamp, key: String(event.key), location: Number(event.location ?? 0),
+          windowsVirtualKeyCode: Number(event.windowsVirtualKeyCode), modifiers: Number(event.modifiers) & ~modifierBitForKey(String(event.key)),
+        });
+      });
+    }, stroke, { signal });
+  } finally {
+    const pending = [...releases.values()].reverse();
+    if (pending.length) {
+      await releaseFocusedKeys(tabId, token, pending).catch(() => {});
+      // Finish in the original document for downs that never received an authorized native up.
+      await readWithSignal(() => track(pending), AbortSignal.timeout(1500)).catch(() => {});
+    } else void track([]).catch(() => {});
   }
-
-  const def = resolveKeyDef(keyToken);
-  const mask = getModifierMask(modifiers);
-  await cdpSessionManager.sendCommand(tabId, 'Input.dispatchKeyEvent', {
-    type: 'rawKeyDown',
-    key: def.key,
-    code: def.code,
-    text: def.text,
-    modifiers: mask,
-  });
-  await cdpSessionManager.sendCommand(tabId, 'Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: def.key,
-    code: def.code,
-    modifiers: mask,
-  });
 }
 
-async function dispatchKeySequence(
+/**
+ * Dispatch `keys` over CDP. Key sequences become real key strokes; any other
+ * input is inserted as literal text (see parseKeyboardInput).
+ */
+export async function dispatchKeySequence(
   tabId: number,
   keys: string,
   delay: number,
+  signal?: AbortSignal,
+  callerSignal?: AbortSignal,
 ): Promise<void> {
-  const tokens = normalizeTokens(keys);
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token.includes('+')) {
-      await dispatchChord(tabId, token);
-    } else {
-      await dispatchSimpleKey(tabId, token);
-    }
-    if (delay > 0 && index < tokens.length - 1) {
-      await sleep(delay);
-    }
+  const steps = parseKeyboardInput(keys);
+  for (let index = 0; index < steps.length; index += 1) {
+    if (signal?.aborted) return;
+    const step = steps[index];
+    await runInNativeKeyQueue(tabId, async () => {
+      if (signal?.aborted) return;
+      if (step.kind === 'text') {
+        const params = { text: step.text };
+        if (callerSignal) await cdpSessionManager.sendCommand(tabId, 'Input.insertText', params, callerSignal);
+        else await cdpSessionManager.sendCommand(tabId, 'Input.insertText', params);
+      } else {
+        await dispatchNativeStroke(tabId, step.stroke, signal, callerSignal);
+      }
+    }, signal);
+    if (signal?.aborted) return;
+    if (delay > 0 && index < steps.length - 1) await sleep(delay);
   }
 }
 
-async function dispatchHelperKeySequence(
-  tool: any,
+/**
+ * Press `keys` on whatever element has focus (real CDP key events), answering
+ * a JavaScript dialog they open as `dialog` says. Used to submit a field
+ * right after filling it, in the same tool call.
+ */
+export async function pressKeysOnFocusedElement(
   tabId: number,
   keys: string,
-  delay: number,
-  selector: string | undefined,
-  frameId: number | undefined,
-): Promise<any> {
-  const frameIds = typeof frameId === 'number' ? [frameId] : undefined;
-  await tool.injectContentScript(
+  focusTarget: () => Promise<void>,
+  dialog?: DialogResponse,
+  callerSignal?: AbortSignal,
+): Promise<CdpInputResult & { submitted: boolean }> {
+  let submitted = false;
+  const input = await runCdpInputWithDialogs(
     tabId,
-    ['inject-scripts/keyboard-helper.js'],
-    false,
-    'ISOLATED',
-    false,
-    frameIds,
-  );
-
-  return tool.sendMessageToTab(
-    tabId,
-    {
-      action: TOOL_MESSAGE_TYPES.SIMULATE_KEYBOARD,
-      keys,
-      selector,
-      delay,
+    'keyboard',
+    async (dialogSignal) => {
+      const signal = callerSignal ? AbortSignal.any([dialogSignal, callerSignal]) : dialogSignal;
+      callerSignal?.throwIfAborted();
+      await focusTarget();
+      callerSignal?.throwIfAborted();
+      if (signal.aborted) return;
+      // A dialog may interrupt focus before Enter, or be opened by Enter itself.
+      submitted = true;
+      await dispatchKeySequence(tabId, keys, 0, signal, callerSignal);
     },
-    frameId,
+    { dialog },
   );
+  return { ...input, submitted };
 }
 
 /**
@@ -205,10 +154,53 @@ async function dispatchHelperKeySequence(
 class KeyboardTool extends BaseBrowserToolExecutor {
   name = TOOL_NAMES.BROWSER.KEYBOARD;
 
+  async sendHelperSteps(
+    tabId: number,
+    keys: string,
+    steps: KeyboardStep[],
+    delay: number,
+    options: { selector?: string; focusedByRef?: boolean; frameId?: number; submitToken?: string; dialog?: DialogResponse } & BrowserInputContext = {},
+  ): Promise<ToolResult> {
+    const { selector, focusedByRef, frameId, dialog } = options;
+    if (dialog) {
+      return createErrorResponse('Automatic dialog responses require a debugger connection. No fallback keys were sent.');
+    }
+    const timeoutMs = 5000 + Math.max(0, delay) * Math.max(0, steps.length - 1);
+    const deadline = Math.min(Date.now() + timeoutMs, options.deadlineAt ?? Infinity);
+    try {
+      const frames = typeof frameId === 'number' ? [frameId] : undefined;
+      const dispatch = async () => {
+        await this.injectContentScript(tabId, ['inject-scripts/keyboard-helper.js'], false, 'ISOLATED', false, frames);
+        if (Date.now() >= deadline) throw new Error('Keyboard helper timed out before dispatch');
+        return withInputPermit(tabId, frameId, options.signal, permit => this.sendMessageToTab(tabId, {
+          ...(permit ? { permit } : {}),
+          action: TOOL_MESSAGE_TYPES.SIMULATE_KEYBOARD, keys, steps,
+          selector: focusedByRef ? undefined : selector, delay, deadline,
+          ...(options.submitToken ? { submitToken: options.submitToken } : {}),
+        }, frameId));
+      };
+      const result = await withTimeout(dispatch(), timeoutMs, 'Keyboard helper');
+      if (!result?.success || result.error) {
+        return createErrorResponse(result?.error || result?.message || 'Keyboard helper failed');
+      }
+      return {
+        content: [{ type: 'text', text: JSON.stringify({
+          success: true, message: result.message, transport: 'helper', selector, keys,
+        }) }],
+        isError: false,
+      };
+    } catch (error) {
+      if (isTimeoutError(error)) {
+        return createErrorResponse('Keyboard helper timed out. A dialog may be open; check the page before retrying.');
+      }
+      return createErrorResponse(`Keyboard helper failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   /**
    * Execute keyboard operation
    */
-  async execute(args: KeyboardToolParams): Promise<ToolResult> {
+  async execute(args: KeyboardToolParams, context?: BrowserInputContext): Promise<ToolResult> {
     const {
       keys,
       selector,
@@ -222,9 +214,17 @@ class KeyboardTool extends BaseBrowserToolExecutor {
         ERROR_MESSAGES.INVALID_PARAMETERS + ': Keys parameter must be provided',
       );
     }
+    const dialogResponse = parseDialogResponse(args.dialog);
+    if (dialogResponse instanceof Error) {
+      return createErrorResponse(
+        `${ERROR_MESSAGES.INVALID_PARAMETERS}: ${dialogResponse.message}`,
+      );
+    }
 
     try {
-      const explicit = await this.tryGetTab(args.tabId);
+      const callerSignal = inputSignal(context);
+      callerSignal?.throwIfAborted();
+      const explicit = await this.getRequestedTab(args.tabId);
       let tab =
         explicit || (await this.getActiveTabOrThrowInWindow(args.windowId));
       if (!tab.id) {
@@ -237,6 +237,7 @@ class KeyboardTool extends BaseBrowserToolExecutor {
           'Only http:// and https:// pages are supported by chrome_keyboard',
         );
       }
+      callerSignal?.throwIfAborted();
       if (args.background !== true) {
         tab = await this.activateTabIfNeeded(tab);
       }
@@ -248,18 +249,17 @@ class KeyboardTool extends BaseBrowserToolExecutor {
       }
 
       let finalSelector = normalizeBrowserTargetSelector(selector, selectorType);
-      let refForFocus = normalizeBrowserTargetRef(args.ref);
-      let targetFrameId = args.frameId;
+      const refTarget = resolveRefTarget(args.ref, args.frameId);
+      let refForFocus = refTarget?.ref;
+      let targetFrameId = refTarget ? refTarget.frameId : args.frameId;
 
-      // Ensure helper is loaded for XPath or potential focus operations
-      await this.injectContentScript(
-        targetTabId,
-        ['inject-scripts/accessibility-tree-helper.js'],
-        false,
-        'ISOLATED',
-        false,
-        typeof targetFrameId === 'number' ? [targetFrameId] : undefined,
-      );
+      // Ensure helper is loaded only when resolving a selector or focusing a ref.
+      // Composite selectors (`|>`) bridge from top frame into child iframes.
+      if (finalSelector || refForFocus) {
+        await this.injectAccessibilityHelper(targetTabId, targetFrameId, {
+          allFrames: isCompositeSelector(finalSelector),
+        });
+      }
 
       // Resolve any selector to a stable ref first so failures are explicit.
       if (finalSelector) {
@@ -288,14 +288,7 @@ class KeyboardTool extends BaseBrowserToolExecutor {
             targetFrameId,
             ensured,
           );
-          await this.injectContentScript(
-            targetTabId,
-            ['inject-scripts/accessibility-tree-helper.js'],
-            false,
-            'ISOLATED',
-            false,
-            typeof targetFrameId === 'number' ? [targetFrameId] : undefined,
-          );
+          await this.injectAccessibilityHelper(targetTabId, targetFrameId);
           refForFocus = ensured.ref;
           // Try to resolve ref to CSS selector
           const resolved = await this.sendMessageToTab(
@@ -318,11 +311,13 @@ class KeyboardTool extends BaseBrowserToolExecutor {
         }
       }
 
+      callerSignal?.throwIfAborted();
       if (refForFocus) {
         const focusResult = await this.sendMessageToTab(
           targetTabId,
           {
             action: 'focusByRef',
+            ...(context?.deadlineAt !== undefined ? { deadlineAt: context.deadlineAt } : {}),
             ref: refForFocus,
           },
           targetFrameId,
@@ -334,47 +329,33 @@ class KeyboardTool extends BaseBrowserToolExecutor {
         }
       }
 
+      let input: CdpInputResult = {};
       try {
-        await cdpSessionManager.attach(targetTabId, 'keyboard');
-        try {
-          await dispatchKeySequence(targetTabId, keys, delay);
-        } finally {
-          await cdpSessionManager.detach(targetTabId, 'keyboard');
-        }
+        input = await runCdpInputWithDialogs(
+          targetTabId,
+          'keyboard',
+          (signal) => dispatchKeySequence(targetTabId, keys, delay, callerSignal ? AbortSignal.any([callerSignal, signal]) : signal, callerSignal),
+          { dialog: dialogResponse },
+        );
+        callerSignal?.throwIfAborted();
       } catch (cdpError) {
+        callerSignal?.throwIfAborted();
+        if (cdpError instanceof PageUnresponsiveError) {
+          return createErrorResponse(cdpError.message);
+        }
+        if (!(cdpError instanceof CdpUnavailableError)) {
+          return createErrorResponse(
+            `CDP keyboard dispatch failed: ${cdpError instanceof Error ? cdpError.message : String(cdpError)}`,
+          );
+        }
         console.warn(
-          '[KeyboardTool] CDP keyboard dispatch failed, falling back to helper',
+          '[KeyboardTool] CDP keyboard dispatch unavailable, falling back to helper',
           cdpError,
         );
-        const helperResult = await dispatchHelperKeySequence(
-          this,
-          targetTabId,
-          keys,
-          delay,
-          refForFocus ? undefined : finalSelector,
-          targetFrameId,
+        return this.sendHelperSteps(
+          targetTabId, keys, parseKeyboardInput(keys), delay,
+          { signal: callerSignal, deadlineAt: context?.deadlineAt, selector: finalSelector, focusedByRef: !!refForFocus, frameId: targetFrameId, dialog: dialogResponse },
         );
-
-        if (helperResult?.error) {
-          return createErrorResponse(helperResult.error);
-        }
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                success: true,
-                message:
-                  helperResult.message || 'Keyboard operation successful',
-                transport: 'helper',
-                selector: finalSelector,
-                keys,
-              }),
-            },
-          ],
-          isError: false,
-        };
       }
 
       return {
@@ -383,10 +364,15 @@ class KeyboardTool extends BaseBrowserToolExecutor {
             type: 'text',
             text: JSON.stringify({
               success: true,
-              message: 'Keyboard operation successful',
+              message:
+                input.dialog && input.dialog.handled === false
+                  ? `Keys sent. ${pendingDialogHint(input.dialog)}`
+                  : 'Keyboard operation successful',
               transport: 'cdp',
               selector: finalSelector,
               keys,
+              ...(input.dialog ? { dialog: input.dialog } : {}),
+              ...(input.dialogs ? { dialogs: input.dialogs } : {}),
             }),
           },
         ],
