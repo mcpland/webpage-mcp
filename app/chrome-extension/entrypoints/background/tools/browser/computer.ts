@@ -4,13 +4,27 @@ import { TOOL_NAMES } from 'webpage-mcp-shared';
 import { ERROR_MESSAGES, TIMEOUTS } from '@/common/constants';
 import { TOOL_MESSAGE_TYPES } from '@/common/message-types';
 import { clickTool, fillTool } from './interaction';
-import { keyboardTool } from './keyboard';
+import { runInNativeKeyQueue } from '../../tab-queue';
+import { dispatchKeySequence, keyboardTool } from './keyboard';
+
+/** Select everything in the focused field, then delete it (Ctrl+A is Select All on macOS too). */
+const CLEAR_FIELD_KEYS = 'Ctrl+a Backspace';
 import { screenshotTool } from './screenshot';
 import {
   screenshotContextManager,
   scaleCoordinates,
 } from '@/utils/screenshot-context';
 import { cdpSessionManager } from '@/utils/cdp-session-manager';
+import { dispatchKeyStroke, parseKeyboardInput, parseKeySequence, type KeyboardStep } from '@/utils/cdp-keyboard';
+import {
+  CdpUnavailableError,
+  PageUnresponsiveError,
+  pendingDialogHint,
+  runCdpInputWithDialogs,
+  withBackgroundClickFocus,
+  type CdpInputResult,
+} from '@/utils/cdp-input';
+import { parseDialogResponse } from '@/utils/dialog-tracker';
 import {
   captureFrameOnAction,
   isAutoCaptureActive,
@@ -20,9 +34,9 @@ import {
 import {
   getResolvedViewportCoordinates,
   isCompositeSelector,
-  normalizeBrowserTargetRef,
   normalizeBrowserTargetSelector,
   resolveFrameIdForMessageResult,
+  resolveRefTarget,
 } from './target-resolution';
 
 type MouseButton = 'left' | 'right' | 'middle';
@@ -73,6 +87,8 @@ interface ComputerParams {
   scrollDirection?: 'up' | 'down' | 'left' | 'right';
   scrollAmount?: number;
   text?: string; // for type/key
+  clear?: boolean; // type: select and delete the field's current text first
+  submit?: boolean; // type/fill/fill_form: press Enter afterwards
   repeat?: number; // for key action (1-100)
   modifiers?: Modifiers; // for click actions
   region?: ZoomRegion; // for zoom action
@@ -181,103 +197,27 @@ class CDPHelper {
     for (const m of mods) mask |= map[m] || 0;
     return mask;
   }
+}
 
-  // Enhanced key mapping for common non-character keys
-  private static KEY_ALIASES: Record<
-    string,
-    { key: string; code?: string; text?: string }
-  > = {
-    enter: { key: 'Enter', code: 'Enter' },
-    return: { key: 'Enter', code: 'Enter' },
-    backspace: { key: 'Backspace', code: 'Backspace' },
-    delete: { key: 'Delete', code: 'Delete' },
-    tab: { key: 'Tab', code: 'Tab' },
-    escape: { key: 'Escape', code: 'Escape' },
-    esc: { key: 'Escape', code: 'Escape' },
-    space: { key: ' ', code: 'Space', text: ' ' },
-    pageup: { key: 'PageUp', code: 'PageUp' },
-    pagedown: { key: 'PageDown', code: 'PageDown' },
-    home: { key: 'Home', code: 'Home' },
-    end: { key: 'End', code: 'End' },
-    arrowup: { key: 'ArrowUp', code: 'ArrowUp' },
-    arrowdown: { key: 'ArrowDown', code: 'ArrowDown' },
-    arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft' },
-    arrowright: { key: 'ArrowRight', code: 'ArrowRight' },
+function firstResultText(result: ToolResult): string {
+  const block = result.content.find((item) => item.type === 'text') as
+    | { text?: string }
+    | undefined;
+  return typeof block?.text === 'string' ? block.text : '';
+}
+
+/** Merge a dialog opened by the input into an action's JSON payload. */
+function withDialogOutcome(
+  payload: Record<string, unknown>,
+  input: CdpInputResult,
+): Record<string, unknown> {
+  if (!input.dialog) return payload;
+  return {
+    ...payload,
+    ...(input.dialog.handled === false ? { message: pendingDialogHint(input.dialog) } : {}),
+    dialog: input.dialog,
+    ...(input.dialogs ? { dialogs: input.dialogs } : {}),
   };
-
-  private static resolveKeyDef(token: string): {
-    key: string;
-    code?: string;
-    text?: string;
-  } {
-    const t = (token || '').toLowerCase();
-    if (this.KEY_ALIASES[t]) return this.KEY_ALIASES[t];
-    if (/^f([1-9]|1[0-2])$/.test(t)) {
-      return { key: t.toUpperCase(), code: t.toUpperCase() };
-    }
-    if (t.length === 1) {
-      const upper = t.toUpperCase();
-      return { key: upper, code: `Key${upper}`, text: t };
-    }
-    return { key: token };
-  }
-
-  static async dispatchSimpleKey(tabId: number, token: string) {
-    const def = this.resolveKeyDef(token);
-    if (def.text && def.text.length === 1) {
-      await this.insertText(tabId, def.text);
-      return;
-    }
-    await this.send(tabId, 'Input.dispatchKeyEvent', {
-      type: 'rawKeyDown',
-      key: def.key,
-      code: def.code,
-    });
-    await this.send(tabId, 'Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: def.key,
-      code: def.code,
-    });
-  }
-
-  static async dispatchKeyChord(tabId: number, chord: string) {
-    const parts = chord.split('+');
-    const modifiers: string[] = [];
-    let keyToken = '';
-    for (const pRaw of parts) {
-      const p = pRaw.trim().toLowerCase();
-      if (
-        [
-          'ctrl',
-          'control',
-          'alt',
-          'shift',
-          'cmd',
-          'meta',
-          'command',
-          'win',
-          'windows',
-        ].includes(p)
-      )
-        modifiers.push(p);
-      else keyToken = pRaw.trim();
-    }
-    const mask = this.modifierMask(modifiers);
-    const def = this.resolveKeyDef(keyToken);
-    await this.send(tabId, 'Input.dispatchKeyEvent', {
-      type: 'rawKeyDown',
-      key: def.key,
-      code: def.code,
-      text: def.text,
-      modifiers: mask,
-    });
-    await this.send(tabId, 'Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: def.key,
-      code: def.code,
-      modifiers: mask,
-    });
-  }
 }
 
 class ComputerTool extends BaseBrowserToolExecutor {
@@ -289,7 +229,7 @@ class ComputerTool extends BaseBrowserToolExecutor {
       return createErrorResponse('Action parameter is required');
 
     try {
-      const explicit = await this.tryGetTab(args.tabId);
+      const explicit = await this.getRequestedTab(args.tabId);
       const tab =
         explicit || (await this.getActiveTabOrThrowInWindow(args.windowId));
       if (!tab.id)
@@ -304,7 +244,10 @@ class ComputerTool extends BaseBrowserToolExecutor {
       }
 
       // Execute the action and capture frame on success
-      const result = await this.executeAction(params, tab);
+      const execute = () => this.executeAction(params, tab);
+      const backgroundMultiClick = params.background === true && tab.active === false &&
+        (params.action === 'double_click' || params.action === 'triple_click');
+      const result = backgroundMultiClick ? await withBackgroundClickFocus(tab.id, execute) : await execute();
 
       // Trigger auto-capture on successful actions (except screenshot which is read-only)
       if (
@@ -378,6 +321,12 @@ class ComputerTool extends BaseBrowserToolExecutor {
         ERROR_MESSAGES.TAB_NOT_FOUND + ': Active tab has no ID',
       );
     }
+    const dialogResponse = parseDialogResponse((params as any).dialog);
+    if (dialogResponse instanceof Error) {
+      return createErrorResponse(
+        `${ERROR_MESSAGES.INVALID_PARAMETERS}: ${dialogResponse.message}`,
+      );
+    }
 
     // Helper to project coordinates using screenshot context when available
     const project = (c?: Coordinates): Coordinates | undefined => {
@@ -388,36 +337,27 @@ class ComputerTool extends BaseBrowserToolExecutor {
       return { x: scaled.x, y: scaled.y };
     };
 
-    const injectAccessibilityHelper = async (
+    const injectAccessibilityHelper = (
       frameId?: number,
-    ): Promise<void> => {
-      await this.injectContentScript(
-        tab.id!,
-        ['inject-scripts/accessibility-tree-helper.js'],
-        false,
-        'ISOLATED',
-        false,
-        typeof frameId === 'number' ? [frameId] : undefined,
-      );
-    };
+      options?: { allFrames?: boolean },
+    ): Promise<void> => this.injectAccessibilityHelper(tab.id!, frameId, options);
 
     const resolveRefPoint = async (
       ref: string,
       frameId?: number,
     ): Promise<Coordinates | undefined> => {
-      const normalizedRef = normalizeBrowserTargetRef(ref);
-      if (!normalizedRef) return undefined;
-      await injectAccessibilityHelper(frameId);
+      const target = resolveRefTarget(ref, frameId);
+      if (!target) return undefined;
+      await injectAccessibilityHelper(target.frameId);
       const resolved = await this.sendMessageToTab(
         tab.id!,
         {
           action: TOOL_MESSAGE_TYPES.RESOLVE_REF,
-          ref: normalizedRef,
+          ref: target.ref,
         },
-        frameId,
+        target.frameId,
       );
-      const point = getResolvedViewportCoordinates(resolved, frameId);
-      return point ? project(point) : undefined;
+      return getResolvedViewportCoordinates(resolved, target.frameId);
     };
 
     const resolveSelectorPoint = async (
@@ -434,7 +374,9 @@ class ComputerTool extends BaseBrowserToolExecutor {
     > => {
       const normalizedSelector = normalizeBrowserTargetSelector(selector, selectorType);
       if (!normalizedSelector) return undefined;
-      await injectAccessibilityHelper(requestedFrameId);
+      await injectAccessibilityHelper(requestedFrameId, {
+        allFrames: isCompositeSelector(normalizedSelector),
+      });
       const selectorFrameId = isCompositeSelector(normalizedSelector)
         ? undefined
         : requestedFrameId;
@@ -481,7 +423,7 @@ class ComputerTool extends BaseBrowserToolExecutor {
         return undefined;
       }
       return {
-        point: project(fallbackPoint)!,
+        point: fallbackPoint,
         frameId: resolvedFrameId,
         ref: resolvedRef,
       };
@@ -553,11 +495,12 @@ class ComputerTool extends BaseBrowserToolExecutor {
         try {
           if (params.ref) {
             try {
-              await injectAccessibilityHelper(params.frameId);
+              const target = resolveRefTarget(params.ref, params.frameId);
+              await injectAccessibilityHelper(target?.frameId);
               await this.sendMessageToTab(
                 tab.id,
-                { action: 'focusByRef', ref: params.ref },
-                params.frameId,
+                { action: 'focusByRef', ref: target?.ref },
+                target?.frameId,
               );
             } catch {
               // Best effort - continue even if scroll fails
@@ -614,45 +557,58 @@ class ComputerTool extends BaseBrowserToolExecutor {
         }
 
         try {
-          await CDPHelper.attach(tab.id);
-          try {
-            // Move pointer to target. We can dispatch a single mouseMoved; browsers will generate mouseover/mouseenter as needed.
-            await CDPHelper.dispatchMouseEvent(tab.id, {
-              type: 'mouseMoved',
-              x: coord.x,
-              y: coord.y,
-              button: 'none',
-              buttons: 0,
-            });
-          } finally {
-            await CDPHelper.detach(tab.id);
-          }
+          // Move pointer to target. We can dispatch a single mouseMoved; browsers will generate mouseover/mouseenter as needed.
+          const input = await runCdpInputWithDialogs(
+            tab.id,
+            'computer',
+            async () => {
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mouseMoved',
+                x: coord!.x,
+                y: coord!.y,
+                button: 'none',
+                buttons: 0,
+              });
+            },
+            { dialog: dialogResponse, graceMs: 0 },
+          );
 
           // Optional hold to allow UI (menus/tooltips) to appear
           const holdMs = Math.max(
             0,
             Math.min(params.duration ? params.duration * 1000 : 400, 5000),
           );
-          if (holdMs > 0) await new Promise((r) => setTimeout(r, holdMs));
+          if (holdMs > 0 && !input.dialog) await new Promise((r) => setTimeout(r, holdMs));
 
           return {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: 'hover',
-                  coordinates: coord,
-                  resolvedBy,
-                  transport: 'cdp',
-                }),
+                text: JSON.stringify(
+                  withDialogOutcome(
+                    {
+                      success: true,
+                      action: 'hover',
+                      coordinates: coord,
+                      resolvedBy,
+                      transport: 'cdp',
+                    },
+                    input,
+                  ),
+                ),
               },
             ],
             isError: false,
           };
         } catch (error) {
+          if (error instanceof PageUnresponsiveError) return createErrorResponse(error.message);
+          if (!(error instanceof CdpUnavailableError)) {
+            return createErrorResponse(
+              `CDP hover failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
           console.warn(
-            '[ComputerTool] CDP hover failed, attempting DOM fallback',
+            '[ComputerTool] CDP hover unavailable, attempting DOM fallback',
             error,
           );
           return await this.domHoverFallback(
@@ -660,21 +616,12 @@ class ComputerTool extends BaseBrowserToolExecutor {
             coord,
             resolvedBy,
             params.ref,
+            params.frameId,
           );
         }
       }
       case 'left_click':
       case 'right_click': {
-        // Calculate CDP modifier mask for click events
-        const modifiersMask = CDPHelper.modifierMask(
-          [
-            params.modifiers?.altKey ? 'alt' : undefined,
-            params.modifiers?.ctrlKey ? 'ctrl' : undefined,
-            params.modifiers?.metaKey ? 'meta' : undefined,
-            params.modifiers?.shiftKey ? 'shift' : undefined,
-          ].filter((v): v is string => typeof v === 'string'),
-        );
-
         if (params.ref) {
           // Prefer DOM click via ref
           const domResult = await clickTool.execute({
@@ -686,6 +633,9 @@ class ComputerTool extends BaseBrowserToolExecutor {
             modifiers: params.modifiers,
             tabId: tab.id,
             windowId: tab.windowId,
+            background: params.background === true,
+            dialog: dialogResponse,
+            waitForDownload: (params as any).waitForDownload,
           });
           return domResult;
         }
@@ -701,6 +651,9 @@ class ComputerTool extends BaseBrowserToolExecutor {
             modifiers: params.modifiers,
             tabId: tab.id,
             windowId: tab.windowId,
+            background: params.background === true,
+            dialog: dialogResponse,
+            waitForDownload: (params as any).waitForDownload,
           });
           return domResult;
         }
@@ -732,8 +685,8 @@ class ComputerTool extends BaseBrowserToolExecutor {
           if (stale) return stale;
         }
         const coord = project(params.coordinates)!;
-        // Prefer DOM path via existing click tool
-        const domResult = await clickTool.execute({
+        // clickTool already tries CDP first, falls back to DOM helper, and validates waitForDownload.
+        return clickTool.execute({
           coordinates: coord,
           waitForNavigation: false,
           timeout: TIMEOUTS.DEFAULT_WAIT * 5,
@@ -741,64 +694,10 @@ class ComputerTool extends BaseBrowserToolExecutor {
           modifiers: params.modifiers,
           tabId: tab.id,
           windowId: tab.windowId,
+          background: params.background === true,
+          dialog: dialogResponse,
+          waitForDownload: (params as any).waitForDownload,
         });
-        if (!domResult.isError) {
-          return domResult; // Standardized response from click tool
-        }
-        // Fallback to CDP if DOM failed
-        try {
-          await CDPHelper.attach(tab.id);
-          const button: MouseButton =
-            params.action === 'right_click' ? 'right' : 'left';
-          const clickCount = 1;
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mouseMoved',
-            x: coord.x,
-            y: coord.y,
-            button: 'none',
-            buttons: 0,
-            modifiers: modifiersMask,
-          });
-          for (let i = 1; i <= clickCount; i++) {
-            await CDPHelper.dispatchMouseEvent(tab.id, {
-              type: 'mousePressed',
-              x: coord.x,
-              y: coord.y,
-              button,
-              buttons: button === 'left' ? 1 : 2,
-              clickCount: i,
-              modifiers: modifiersMask,
-            });
-            await CDPHelper.dispatchMouseEvent(tab.id, {
-              type: 'mouseReleased',
-              x: coord.x,
-              y: coord.y,
-              button,
-              buttons: 0,
-              clickCount: i,
-              modifiers: modifiersMask,
-            });
-          }
-          await CDPHelper.detach(tab.id);
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: params.action,
-                  coordinates: coord,
-                }),
-              },
-            ],
-            isError: false,
-          };
-        } catch (e) {
-          await CDPHelper.detach(tab.id);
-          return createErrorResponse(
-            `CDP click failed: ${e instanceof Error ? e.message : String(e)}`,
-          );
-        }
       }
       case 'double_click':
       case 'triple_click': {
@@ -819,13 +718,28 @@ class ComputerTool extends BaseBrowserToolExecutor {
         let coord = params.coordinates
           ? project(params.coordinates)!
           : (undefined as any);
-        // If ref is provided, resolve center via accessibility helper
+        // If ref is provided, scroll it into view and resolve its center explicitly.
         if (params.ref) {
           try {
-            coord =
-              (await resolveRefPoint(params.ref, params.frameId)) || coord;
+            const target = resolveRefTarget(params.ref, params.frameId);
+            await injectAccessibilityHelper(target?.frameId);
+            try {
+              await this.sendMessageToTab(
+                tab.id,
+                { action: 'focusByRef', ref: target?.ref },
+                target?.frameId,
+              );
+            } catch {
+              // Best effort - continue even if scroll fails
+            }
+            coord = await resolveRefPoint(params.ref, params.frameId);
           } catch (e) {
-            // ignore and use provided coordinates
+            return createErrorResponse(
+              `Failed to resolve ref "${params.ref}": ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+          if (!coord) {
+            return createErrorResponse(`Failed to resolve coordinates from ref "${params.ref}"`);
           }
         } else if (params.selector) {
           // Support selector-based click
@@ -835,11 +749,11 @@ class ComputerTool extends BaseBrowserToolExecutor {
               params.selectorType || 'css',
               params.frameId,
             );
-            if (selectorResolution) {
-              coord = selectorResolution.point;
-            }
+            coord = selectorResolution?.point;
           } catch (e) {
-            // ignore
+            return createErrorResponse(
+              `Failed to resolve selector "${params.selector}": ${e instanceof Error ? e.message : String(e)}`,
+            );
           }
         }
         if (!coord)
@@ -848,7 +762,7 @@ class ComputerTool extends BaseBrowserToolExecutor {
           );
         {
           const stale = ((): any => {
-            if (!params.coordinates) return null;
+            if (!params.coordinates || params.ref || params.selector) return null;
             const getHostname = (url: string): string => {
               try {
                 return new URL(url).hostname;
@@ -871,53 +785,66 @@ class ComputerTool extends BaseBrowserToolExecutor {
           if (stale) return stale;
         }
         try {
-          await CDPHelper.attach(tab.id);
-          const button: MouseButton = 'left';
-          const clickCount = params.action === 'double_click' ? 2 : 3;
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mouseMoved',
-            x: coord.x,
-            y: coord.y,
-            button: 'none',
-            buttons: 0,
-            modifiers: modifiersMask,
-          });
-          for (let i = 1; i <= clickCount; i++) {
-            await CDPHelper.dispatchMouseEvent(tab.id, {
-              type: 'mousePressed',
-              x: coord.x,
-              y: coord.y,
-              button,
-              buttons: 1,
-              clickCount: i,
-              modifiers: modifiersMask,
-            });
-            await CDPHelper.dispatchMouseEvent(tab.id, {
-              type: 'mouseReleased',
-              x: coord.x,
-              y: coord.y,
-              button,
-              buttons: 0,
-              clickCount: i,
-              modifiers: modifiersMask,
-            });
-          }
-          await CDPHelper.detach(tab.id);
+          const input = await runCdpInputWithDialogs(
+            tab.id!,
+            'computer',
+            async (signal) => {
+              const button: MouseButton = 'left';
+              const clickCount = params.action === 'double_click' ? 2 : 3;
+              if (signal.aborted) return;
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mouseMoved',
+                x: coord.x,
+                y: coord.y,
+                button: 'none',
+                buttons: 0,
+                modifiers: modifiersMask,
+              });
+              for (let i = 1; i <= clickCount; i++) {
+                if (signal.aborted) return;
+                await CDPHelper.dispatchMouseEvent(tab.id!, {
+                  type: 'mousePressed',
+                  x: coord.x,
+                  y: coord.y,
+                  button,
+                  buttons: 1,
+                  clickCount: i,
+                  modifiers: modifiersMask,
+                });
+                if (signal.aborted) return;
+                await CDPHelper.dispatchMouseEvent(tab.id!, {
+                  type: 'mouseReleased',
+                  x: coord.x,
+                  y: coord.y,
+                  button,
+                  buttons: 0,
+                  clickCount: i,
+                  modifiers: modifiersMask,
+                });
+              }
+            },
+            { dialog: dialogResponse, graceMs: 150 },
+          );
           return {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: params.action,
-                  coordinates: coord,
-                }),
+                text: JSON.stringify(
+                  withDialogOutcome(
+                    {
+                      success: true,
+                      action: params.action,
+                      coordinates: coord,
+                    },
+                    input,
+                  ),
+                ),
               },
             ],
             isError: false,
           };
         } catch (e) {
-          await CDPHelper.detach(tab.id);
+          if (e instanceof PageUnresponsiveError) return createErrorResponse(e.message);
           return createErrorResponse(
             `CDP ${params.action} failed: ${e instanceof Error ? e.message : String(e)}`,
           );
@@ -960,99 +887,127 @@ class ComputerTool extends BaseBrowserToolExecutor {
           })();
           if (stale) return stale;
         }
-        if (params.startRef || params.ref) {
-          await injectAccessibilityHelper(params.frameId);
-        }
         if (params.startRef) {
           try {
-            start =
-              (await resolveRefPoint(params.startRef, params.frameId)) || start;
-          } catch {
-            // ignore
+            start = await resolveRefPoint(params.startRef, params.frameId);
+          } catch (e) {
+            return createErrorResponse(
+              `Failed to resolve startRef "${params.startRef}": ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+          if (!start) {
+            return createErrorResponse(`Failed to resolve coordinates from startRef "${params.startRef}"`);
           }
         }
         if (params.ref) {
           try {
-            end = (await resolveRefPoint(params.ref, params.frameId)) || end;
-          } catch {
-            // ignore
+            end = await resolveRefPoint(params.ref, params.frameId);
+          } catch (e) {
+            return createErrorResponse(
+              `Failed to resolve ref "${params.ref}": ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+          if (!end) {
+            return createErrorResponse(`Failed to resolve coordinates from ref "${params.ref}"`);
           }
         }
         if (!start || !end)
           return createErrorResponse('Failed to resolve drag coordinates');
         try {
-          await CDPHelper.attach(tab.id);
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mouseMoved',
-            x: start.x,
-            y: start.y,
-            button: 'none',
-            buttons: 0,
-          });
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mousePressed',
-            x: start.x,
-            y: start.y,
-            button: 'left',
-            buttons: 1,
-            clickCount: 1,
-          });
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mouseMoved',
-            x: end.x,
-            y: end.y,
-            button: 'left',
-            buttons: 1,
-          });
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mouseReleased',
-            x: end.x,
-            y: end.y,
-            button: 'left',
-            buttons: 0,
-            clickCount: 1,
-          });
-          await CDPHelper.detach(tab.id);
+          const input = await runCdpInputWithDialogs(
+            tab.id!,
+            'computer',
+            async (signal) => {
+              if (signal.aborted) return;
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mouseMoved',
+                x: start.x,
+                y: start.y,
+                button: 'none',
+                buttons: 0,
+              });
+              if (signal.aborted) return;
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mousePressed',
+                x: start.x,
+                y: start.y,
+                button: 'left',
+                buttons: 1,
+                clickCount: 1,
+              });
+              if (signal.aborted) return;
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mouseMoved',
+                x: end.x,
+                y: end.y,
+                button: 'left',
+                buttons: 1,
+              });
+              if (signal.aborted) return;
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mouseReleased',
+                x: end.x,
+                y: end.y,
+                button: 'left',
+                buttons: 0,
+                clickCount: 1,
+              });
+            },
+            { dialog: dialogResponse, graceMs: 0 },
+          );
           return {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: 'left_click_drag',
-                  start,
-                  end,
-                }),
+                text: JSON.stringify(
+                  withDialogOutcome(
+                    {
+                      success: true,
+                      action: 'left_click_drag',
+                      start,
+                      end,
+                    },
+                    input,
+                  ),
+                ),
               },
             ],
             isError: false,
           };
         } catch (e) {
-          await CDPHelper.detach(tab.id);
+          if (e instanceof PageUnresponsiveError) return createErrorResponse(e.message);
           return createErrorResponse(
             `Drag failed: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
       }
       case 'scroll': {
-        if (!params.coordinates && !params.ref)
-          return createErrorResponse('Provide ref or coordinates for scroll');
         let coord = params.coordinates
           ? project(params.coordinates)!
           : (undefined as any);
+        const needViewportCenter = !params.ref && !params.coordinates;
         if (params.ref) {
           try {
-            coord =
-              (await resolveRefPoint(params.ref, params.frameId)) || coord;
-          } catch {
-            // ignore
+            const resolved = await resolveRefPoint(params.ref, params.frameId);
+            if (!resolved) {
+              return createErrorResponse(
+                `Failed to resolve ref ${params.ref} for scroll`,
+              );
+            }
+            coord = resolved;
+          } catch (e) {
+            return createErrorResponse(
+              `Failed to resolve ref ${params.ref} for scroll: ${
+                e instanceof Error ? e.message : String(e)
+              }`,
+            );
           }
         }
-        if (!coord)
+        if (!coord && !needViewportCenter)
           return createErrorResponse('Failed to resolve scroll coordinates');
         {
           const stale = ((): any => {
-            if (!params.coordinates) return null;
+            if (!params.coordinates || params.ref) return null;
             const getHostname = (url: string): string => {
               try {
                 return new URL(url).hostname;
@@ -1085,82 +1040,143 @@ class ComputerTool extends BaseBrowserToolExecutor {
         if (direction === 'left') deltaX = -amount * unit;
         if (direction === 'right') deltaX = amount * unit;
         try {
-          await CDPHelper.attach(tab.id);
-          await CDPHelper.dispatchMouseEvent(tab.id, {
-            type: 'mouseWheel',
-            x: coord.x,
-            y: coord.y,
-            deltaX,
-            deltaY,
-          });
-          await CDPHelper.detach(tab.id);
+          const input = await runCdpInputWithDialogs(
+            tab.id!,
+            'computer',
+            async (signal) => {
+              if (needViewportCenter) {
+                // "Scroll down" needs no target: wheel at the viewport center.
+                const metrics: any = await CDPHelper.send(
+                  tab.id!,
+                  'Page.getLayoutMetrics',
+                  {},
+                );
+                if (signal.aborted) return;
+                const viewport =
+                  metrics?.cssLayoutViewport || metrics?.layoutViewport;
+                const width = Number(viewport?.clientWidth);
+                const height = Number(viewport?.clientHeight);
+                if (!(width > 0 && height > 0)) {
+                  throw new Error('Failed to resolve scroll coordinates');
+                }
+                coord = { x: Math.round(width / 2), y: Math.round(height / 2) };
+              }
+              if (signal.aborted) return;
+              await CDPHelper.dispatchMouseEvent(tab.id!, {
+                type: 'mouseWheel',
+                x: coord.x,
+                y: coord.y,
+                deltaX,
+                deltaY,
+              });
+            },
+            { dialog: dialogResponse, graceMs: 0 },
+          );
           return {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: 'scroll',
-                  coordinates: coord,
-                  deltaX,
-                  deltaY,
-                }),
+                text: JSON.stringify(
+                  withDialogOutcome(
+                    {
+                      success: true,
+                      action: 'scroll',
+                      coordinates: coord,
+                      deltaX,
+                      deltaY,
+                    },
+                    input,
+                  ),
+                ),
               },
             ],
             isError: false,
           };
         } catch (e) {
-          await CDPHelper.detach(tab.id);
+          if (e instanceof PageUnresponsiveError) return createErrorResponse(e.message);
           return createErrorResponse(
             `Scroll failed: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
       }
       case 'type': {
-        if (!params.text)
+        // clear alone (no text) empties the field.
+        if (!params.text && params.clear !== true)
           return createErrorResponse(
             'Text parameter is required for type action',
           );
         try {
-          // Optional focus via ref before typing
+          // Optional focus via ref before typing. Typing into whatever happens
+          // to be focused after a failed focus would silently edit the wrong field.
           if (params.ref) {
-            await clickTool.execute({
+            const focus = await clickTool.execute({
               ref: params.ref,
               frameId: params.frameId,
               waitForNavigation: false,
               timeout: TIMEOUTS.DEFAULT_WAIT * 5,
               tabId: tab.id,
               windowId: tab.windowId,
+              background: params.background === true,
             });
+            if (focus.isError) {
+              return createErrorResponse(
+                `Could not focus ref "${params.ref}" before typing; nothing was typed. ${firstResultText(focus)}`,
+              );
+            }
           }
-          await CDPHelper.attach(tab.id);
-          // Use CDP insertText to avoid complex KeyboardEvent emulation for long text
-          await CDPHelper.insertText(tab.id, params.text);
-          await CDPHelper.detach(tab.id);
+          const text = params.text || '';
+          const submit = params.submit === true;
+          const input = await runCdpInputWithDialogs(
+            tab.id!,
+            'computer',
+            async (signal) => {
+              if (signal.aborted) return;
+              if (params.clear === true) {
+                await dispatchKeySequence(tab.id!, CLEAR_FIELD_KEYS, 0, signal);
+              }
+              if (signal.aborted) return;
+              // Use CDP insertText to avoid complex KeyboardEvent emulation for long text
+              if (text) await CDPHelper.insertText(tab.id!, text);
+              if (signal.aborted) return;
+              if (submit) await dispatchKeySequence(tab.id!, 'Enter', 0, signal);
+            },
+            // Typing alone opens no dialogs; Enter may (confirm on submit).
+            { dialog: dialogResponse, ...(submit ? {} : { graceMs: 0 }) },
+          );
           return {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: 'type',
-                  length: params.text.length,
-                }),
+                text: JSON.stringify(
+                  withDialogOutcome(
+                    {
+                      success: true,
+                      action: 'type',
+                      length: text.length,
+                      ...(params.clear === true ? { cleared: true } : {}),
+                      ...(submit ? { submitted: true } : {}),
+                    },
+                    input,
+                  ),
+                ),
               },
             ],
             isError: false,
           };
         } catch (e) {
-          await CDPHelper.detach(tab.id);
-          // Fallback to DOM-based keyboard tool
-          const res = await keyboardTool.execute({
-            keys: params.text.split('').join(','),
-            delay: 0,
-            selector: undefined,
-            tabId: tab.id,
-            windowId: tab.windowId,
-          });
-          return res;
+          if (e instanceof PageUnresponsiveError) return createErrorResponse(e.message);
+          if (!(e instanceof CdpUnavailableError)) {
+            return createErrorResponse(
+              `CDP type failed: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+          const steps: KeyboardStep[] = [];
+          if (params.clear) steps.push(...parseKeyboardInput(CLEAR_FIELD_KEYS));
+          if (params.text) steps.push({ kind: 'text', text: params.text });
+          if (params.submit) steps.push(...parseKeyboardInput('Enter'));
+          const frameId = resolveRefTarget(params.ref, params.frameId)?.frameId ?? params.frameId;
+          if (params.background !== true) await this.activateTabIfNeeded(tab);
+          return keyboardTool.sendHelperSteps(tab.id!, params.text || '', steps, 0, { frameId, dialog: dialogResponse });
         }
       }
       case 'fill': {
@@ -1178,12 +1194,17 @@ class ComputerTool extends BaseBrowserToolExecutor {
           frameId: params.frameId,
           tabId: tab.id,
           windowId: tab.windowId,
+          background: params.background === true,
+          submit: params.submit === true,
+          dialog: (params as any).dialog,
         } as any);
         return res;
       }
       case 'fill_form': {
         const elements = (params as any).elements as Array<{
-          ref: string;
+          ref?: string;
+          selector?: string;
+          selectorType?: 'css' | 'xpath';
           value: string | number | boolean;
         }>;
         if (!Array.isArray(elements) || elements.length === 0) {
@@ -1191,53 +1212,96 @@ class ComputerTool extends BaseBrowserToolExecutor {
             'elements must be a non-empty array for fill_form',
           );
         }
-        const results: Array<{ ref: string; ok: boolean; error?: string }> = [];
-        for (const item of elements) {
-          if (!item || !item.ref) {
-            results.push({
-              ref: String(item?.ref || ''),
-              ok: false,
-              error: 'missing ref',
-            });
+        const results: Array<{
+          ref?: string;
+          selector?: string;
+          ok: boolean;
+          error?: string;
+        }> = [];
+        const submitToken = params.submit === true ? crypto.randomUUID() : undefined;
+        for (const [index, item] of elements.entries()) {
+          const target = item?.ref
+            ? { ref: String(item.ref) }
+            : item?.selector
+              ? { selector: String(item.selector) }
+              : undefined;
+          if (!target) {
+            results.push({ ok: false, error: 'missing ref or selector' });
             continue;
           }
           try {
             const r = await fillTool.execute({
-              ref: item.ref as any,
+              ...target,
+              selectorType: item.selectorType,
               value: item.value as any,
               frameId: params.frameId,
               tabId: tab.id,
               windowId: tab.windowId,
+              background: params.background === true,
+              // The submit Enter below lands in the last field.
+              submitToken: index === elements.length - 1 ? submitToken : undefined,
+              keepFocus: params.submit === true && index === elements.length - 1,
             } as any);
             const ok = !r.isError;
             results.push({
-              ref: item.ref,
+              ...target,
               ok,
-              error: ok ? undefined : 'failed',
+              ...(ok ? {} : { error: firstResultText(r) || 'fill failed' }),
             });
           } catch (e) {
             results.push({
-              ref: item.ref,
+              ...target,
               ok: false,
               error: String(e instanceof Error ? e.message : e),
             });
           }
         }
         const successCount = results.filter((r) => r.ok).length;
+        // Submit with Enter in the last field (filled with keepFocus), and
+        // only when every field was filled: a half-filled form stays unsent.
+        let submitInput: Awaited<ReturnType<typeof fillTool.submitFilledElement>> | undefined;
+        let submitError: string | undefined;
+        if (submitToken) {
+          if (successCount !== results.length) {
+            submitError = 'not submitted because some fields could not be filled';
+          } else {
+            const lastItem = elements[elements.length - 1];
+            let lastFrameId = params.frameId;
+            if (lastItem?.ref) {
+              try {
+                lastFrameId = resolveRefTarget(lastItem.ref, params.frameId)?.frameId ?? params.frameId;
+              } catch {
+                // Keep params.frameId if ref parsing fails.
+              }
+            }
+            try {
+              submitInput = await fillTool.submitFilledElement(tab.id!, lastFrameId, submitToken, dialogResponse);
+            } catch (error) {
+              submitError = `pressing Enter to submit failed: ${error instanceof Error ? error.message : String(error)}`;
+            }
+          }
+        }
+        const formPayload: Record<string, unknown> = {
+          success: successCount === results.length && !submitError,
+          action: 'fill_form',
+          filled: successCount,
+          total: results.length,
+          results,
+          ...(params.submit === true
+            ? { submitted: submitInput?.submitted === true, ...(submitError ? { submitError } : {}) }
+            : {}),
+        };
         return {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({
-                success: true,
-                action: 'fill_form',
-                filled: successCount,
-                total: results.length,
-                results,
-              }),
+              text: JSON.stringify(
+                submitInput ? withDialogOutcome(formPayload, submitInput) : formPayload,
+              ),
             },
           ],
-          isError: false,
+          // A form where nothing could be filled is a failed action.
+          isError: successCount === 0,
         };
       }
       case 'key': {
@@ -1245,6 +1309,18 @@ class ComputerTool extends BaseBrowserToolExecutor {
           return createErrorResponse(
             'text is required for key action (e.g., "Backspace Backspace Enter" or "cmd+a")',
           );
+        const { strokes, unknown } = parseKeySequence(params.text);
+        if (unknown.length > 0) {
+          return createErrorResponse(
+            `Unknown key${unknown.length > 1 ? 's' : ''} for key action: ${unknown.join(', ')}. ` +
+              'Use named keys (Enter, Tab, Backspace, ArrowLeft, F5, ...), single characters, or chords such as "cmd+a"; use action="type" to enter text.',
+          );
+        }
+        if (strokes.length === 0) {
+          return createErrorResponse(
+            'text is required for key action (e.g., "Backspace Backspace Enter" or "cmd+a")',
+          );
+        }
         const tokens = params.text.trim().split(/\s+/).filter(Boolean);
         const repeat = params.repeat ?? 1;
         if (!Number.isInteger(repeat) || repeat < 1 || repeat > 100) {
@@ -1255,52 +1331,69 @@ class ComputerTool extends BaseBrowserToolExecutor {
         try {
           // Optional focus via ref before key events
           if (params.ref) {
-            await clickTool.execute({
+            const focus = await clickTool.execute({
               ref: params.ref,
               frameId: params.frameId,
               waitForNavigation: false,
               timeout: TIMEOUTS.DEFAULT_WAIT * 5,
               tabId: tab.id,
               windowId: tab.windowId,
+              background: params.background === true,
             });
-          }
-          await CDPHelper.attach(tab.id);
-          for (let i = 0; i < repeat; i++) {
-            for (const t of tokens) {
-              if (t.includes('+')) await CDPHelper.dispatchKeyChord(tab.id, t);
-              else await CDPHelper.dispatchSimpleKey(tab.id, t);
+            if (focus.isError) {
+              return createErrorResponse(
+                `Could not focus ref "${params.ref}" before sending keys; no keys were sent. ${firstResultText(focus)}`,
+              );
             }
           }
-          await CDPHelper.detach(tab.id);
+          const input = await runCdpInputWithDialogs(
+            tab.id!,
+            'computer',
+            async (signal) => {
+              const dispatch = (event: Record<string, unknown>) =>
+                CDPHelper.send(tab.id!, 'Input.dispatchKeyEvent', event);
+              for (let i = 0; i < repeat; i++) {
+                for (const stroke of strokes) {
+                  if (signal.aborted) return;
+                  await runInNativeKeyQueue(tab.id!, () => dispatchKeyStroke(dispatch, stroke, { signal }), signal);
+                }
+              }
+            },
+            { dialog: dialogResponse, graceMs: 150 },
+          );
           return {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  success: true,
-                  action: 'key',
-                  keys: tokens,
-                  repeat,
-                }),
+                text: JSON.stringify(
+                  withDialogOutcome(
+                    {
+                      success: true,
+                      action: 'key',
+                      keys: tokens,
+                      repeat,
+                    },
+                    input,
+                  ),
+                ),
               },
             ],
             isError: false,
           };
         } catch (e) {
-          await CDPHelper.detach(tab.id);
-          // Fallback to DOM keyboard simulation (comma-separated combinations)
-          const keysStr = tokens.join(',');
-          const repeatedKeys =
-            repeat === 1
-              ? keysStr
-              : Array.from({ length: repeat }, () => keysStr).join(',');
-          const res = await keyboardTool.execute({
-            keys: repeatedKeys,
-            frameId: params.frameId,
-            tabId: tab.id,
-            windowId: tab.windowId,
-          });
-          return res;
+          if (e instanceof PageUnresponsiveError) return createErrorResponse(e.message);
+          if (!(e instanceof CdpUnavailableError)) {
+            return createErrorResponse(
+              `CDP key dispatch failed: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+          const sequence: KeyboardStep[] = strokes.map((stroke, i) => ({
+            kind: 'stroke', stroke, token: tokens[i],
+          }));
+          const steps = Array.from({ length: repeat }, () => sequence).flat();
+          const frameId = resolveRefTarget(params.ref, params.frameId)?.frameId ?? params.frameId;
+          if (params.background !== true) await this.activateTabIfNeeded(tab);
+          return keyboardTool.sendHelperSteps(tab.id!, params.text, steps, TIMEOUTS.KEYBOARD_DELAY, { frameId, dialog: dialogResponse });
         }
       }
       case 'wait': {
@@ -1322,12 +1415,13 @@ class ComputerTool extends BaseBrowserToolExecutor {
               0,
               Math.min(((params as any).timeout as number) || 10000, 120000),
             );
+            // Any frame may satisfy a text wait, so this is an intentional broadcast.
             const resp = await this.sendMessageToTab(tab.id, {
               action: TOOL_MESSAGE_TYPES.WAIT_FOR_TEXT,
               text: (params as any).text,
               appear,
               timeout: timeoutMs,
-            });
+            }, 'all');
             if (!resp || resp.success !== true) {
               return createErrorResponse(
                 resp && resp.reason === 'timeout'
@@ -1386,13 +1480,16 @@ class ComputerTool extends BaseBrowserToolExecutor {
           return createErrorResponse('ref is required for scroll_to action');
         }
         try {
-          await this.injectContentScript(tab.id, [
-            'inject-scripts/accessibility-tree-helper.js',
-          ]);
-          const resp = await this.sendMessageToTab(tab.id, {
-            action: 'focusByRef',
-            ref: params.ref,
-          });
+          const target = resolveRefTarget(params.ref, params.frameId);
+          await injectAccessibilityHelper(target?.frameId);
+          const resp = await this.sendMessageToTab(
+            tab.id,
+            {
+              action: 'focusByRef',
+              ref: target?.ref,
+            },
+            target?.frameId,
+          );
           if (!resp || resp.success !== true) {
             return createErrorResponse(
               resp?.error || 'scroll_to failed: element not found',
@@ -1526,10 +1623,10 @@ class ComputerTool extends BaseBrowserToolExecutor {
                   success: true,
                   action: 'zoom',
                   mimeType: 'image/png',
-                  base64Data,
                   region: { x0: rx0, y0: ry0, x1: rx1, y1: ry1 },
                 }),
               },
+              { type: 'image', data: base64Data, mimeType: 'image/png' },
             ],
             isError: false,
           };
@@ -1566,14 +1663,21 @@ class ComputerTool extends BaseBrowserToolExecutor {
     coord?: Coordinates,
     resolvedBy?: 'ref' | 'selector' | 'coordinates',
     ref?: string,
+    frameId?: number,
   ): Promise<ToolResult> {
     // Try ref-based approach first (handles iframes correctly)
     if (ref) {
       try {
-        const resp = await this.sendMessageToTab(tabId, {
-          action: TOOL_MESSAGE_TYPES.DISPATCH_HOVER_FOR_REF,
-          ref,
-        });
+        const target = resolveRefTarget(ref, frameId);
+        await this.injectAccessibilityHelper(tabId, target?.frameId);
+        const resp = await this.sendMessageToTab(
+          tabId,
+          {
+            action: TOOL_MESSAGE_TYPES.DISPATCH_HOVER_FOR_REF,
+            ref: target?.ref,
+          },
+          target?.frameId,
+        );
         if (resp?.success) {
           return {
             content: [

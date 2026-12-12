@@ -1,4 +1,5 @@
 import { createErrorResponse, ToolResult } from '@/common/tool-handler';
+import { captureVisibleTabPaced } from '@/utils/capture-visible-tab';
 import { toPublicDownloadLocation } from '@/entrypoints/background/download-paths';
 import { BaseBrowserToolExecutor } from '../base-browser';
 import { SCREENSHOT_LIMITS, TOOL_NAMES } from 'webpage-mcp-shared';
@@ -94,6 +95,18 @@ const PAGE_DETAILS_REQUIRED_FIELDS: Array<keyof ScreenshotPageDetails> = [
   'currentScrollX',
   'currentScrollY',
 ];
+
+// Long-edge cap for inline viewport screenshots. Claude downsizes larger images
+// anyway, which would silently change the coordinate space the model sees.
+const INLINE_SCREENSHOT_MAX_EDGE = 1568;
+
+function fitInlineScreenshot(cssWidth: number, cssHeight: number): { width: number; height: number } {
+  const factor = Math.min(1, INLINE_SCREENSHOT_MAX_EDGE / Math.max(cssWidth, cssHeight, 1));
+  return {
+    width: Math.max(1, Math.round(cssWidth * factor)),
+    height: Math.max(1, Math.round(cssHeight * factor)),
+  };
+}
 
 const BACKGROUND_SCREENSHOT_UNSUPPORTED_ERROR =
   'Background screenshots support only viewport capture. fullPage and selector captures require foreground capture because Chrome captureVisibleTab captures the active visible tab.';
@@ -220,13 +233,12 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
    * Execute screenshot operation
    */
   async execute(args: ScreenshotToolParams): Promise<ToolResult> {
-    const {
-      name = 'screenshot',
-      selector,
-      storeBase64 = false,
-      fullPage = false,
-      savePng = true,
-    } = args;
+    const { name = 'screenshot', selector, fullPage = false } = args;
+    // Return the image to the caller by default. Saving a PNG to Downloads is
+    // opt-in, except when the caller explicitly declines the inline image
+    // (the historical storeBase64=false behaviour).
+    const storeBase64 = args.storeBase64 !== false;
+    const savePng = args.savePng ?? !storeBase64;
 
 
     try {
@@ -236,7 +248,7 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
     }
 
     // Resolve target tab (explicit or active)
-    const explicit = await this.tryGetTab(args.tabId);
+    const explicit = await this.getRequestedTab(args.tabId);
     const tab = explicit || (await this.getActiveTabOrThrowInWindow(args.windowId));
 
     // Check URL restrictions
@@ -259,7 +271,8 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
     let finalImageDataUrl: string | undefined;
     let finalImageWidthCss: number | undefined;
     let finalImageHeightCss: number | undefined;
-    const results: any = { base64: null, fileSaved: false };
+    const results: any = { fileSaved: false };
+    let image: { data: string; mimeType: string; width: number; height: number } | undefined;
     let originalScroll: { x: number; y: number } | null = null;
     let didPreparePage = false;
     let pageDetails: ScreenshotPageDetails | undefined;
@@ -371,7 +384,7 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
         } else {
           // Visible area only
           this.logInfo('Capturing visible area...');
-          finalImageDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+          finalImageDataUrl = await captureVisibleTabPaced(tab.id!, { format: 'png' });
           assertScreenshotDataUrl(finalImageDataUrl, 'Visible screenshot data URL');
           let bitmap: ImageBitmap | undefined;
           try {
@@ -390,55 +403,6 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
       assertScreenshotDataUrl(finalImageDataUrl, 'Final screenshot data URL');
 
       // 2. Process output
-      // Update screenshot context for coordinate scaling by tools like chrome_computer
-      try {
-        if (typeof finalImageWidthCss === 'number' && typeof finalImageHeightCss === 'number') {
-          let hostname = '';
-          try {
-            hostname = tab.url ? new URL(tab.url).hostname : '';
-          } catch {
-            // ignore
-          }
-          // Use pageDetails if available, otherwise fall back to final image dimensions
-          const viewportWidth = pageDetails?.viewportWidth ?? finalImageWidthCss;
-          const viewportHeight = pageDetails?.viewportHeight ?? finalImageHeightCss;
-          screenshotContextManager.setContext(tab.id!, {
-            screenshotWidth: finalImageWidthCss,
-            screenshotHeight: finalImageHeightCss,
-            viewportWidth,
-            viewportHeight,
-            devicePixelRatio: pageDetails?.devicePixelRatio,
-            hostname,
-          });
-        }
-      } catch (e) {
-        console.warn('Failed to set screenshot context:', e);
-      }
-      if (storeBase64 === true) {
-        // Compress image for base64 output to reduce size
-        const compressed = await compressImage(finalImageDataUrl, {
-          scale: 0.7, // Reduce dimensions by 30%
-          quality: 0.8, // 80% quality for good balance
-          format: 'image/jpeg', // JPEG for better compression
-        });
-
-        // Include base64 data in response (without prefix)
-        const base64Data = compressed.dataUrl.replace(/^data:image\/[^;]+;base64,/, '');
-        results.base64 = base64Data;
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                base64Data,
-                mimeType: compressed.mimeType,
-              }),
-            },
-          ],
-          isError: false,
-        };
-      }
-
       if (savePng === true) {
         // Save PNG file to downloads
         this.logInfo('Saving PNG...');
@@ -461,6 +425,62 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
           console.error('Error saving PNG file:', error);
           results.saveError = String(error instanceof Error ? error.message : error);
         }
+      }
+
+      const viewportCapture = !fullPage && !selector;
+      if (storeBase64) {
+        // Inline images are delivered as MCP image content so clients can show
+        // them to the model. Viewport captures are sized in CSS pixels so a
+        // point read off the image is the same viewport coordinate that
+        // chrome_read_page reports; only very wide viewports are downscaled.
+        const compressed = await compressImage(finalImageDataUrl, {
+          ...(viewportCapture &&
+          typeof finalImageWidthCss === 'number' &&
+          typeof finalImageHeightCss === 'number'
+            ? { fitWithin: fitInlineScreenshot(finalImageWidthCss, finalImageHeightCss) }
+            : { scale: 0.7 }),
+          quality: 0.8,
+          format: 'image/jpeg',
+        });
+        image = {
+          data: compressed.dataUrl.replace(/^data:image\/[^;]+;base64,/, ''),
+          mimeType: compressed.mimeType,
+          width: compressed.width,
+          height: compressed.height,
+        };
+      }
+
+      // chrome_computer maps screenshot-space coordinates back to the viewport
+      // through this context, so it must describe the image the caller got.
+      // Full-page and element images do not share the viewport's coordinate
+      // space; their context is cleared so later coordinates stay viewport-based.
+      try {
+        if (
+          viewportCapture &&
+          typeof finalImageWidthCss === 'number' &&
+          typeof finalImageHeightCss === 'number'
+        ) {
+          let hostname = '';
+          try {
+            hostname = tab.url ? new URL(tab.url).hostname : '';
+          } catch {
+            // ignore
+          }
+          const viewportWidth = pageDetails?.viewportWidth ?? finalImageWidthCss;
+          const viewportHeight = pageDetails?.viewportHeight ?? finalImageHeightCss;
+          screenshotContextManager.setContext(tab.id!, {
+            screenshotWidth: image ? image.width : finalImageWidthCss,
+            screenshotHeight: image ? image.height : finalImageHeightCss,
+            viewportWidth,
+            viewportHeight,
+            devicePixelRatio: pageDetails?.devicePixelRatio,
+            hostname,
+          });
+        } else {
+          screenshotContextManager.clear(tab.id!);
+        }
+      } catch (e) {
+        console.warn('Failed to set screenshot context:', e);
       }
     } catch (error) {
       console.error('Error during screenshot execution:', error);
@@ -499,8 +519,12 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
             url: tab.url,
             name: name,
             ...results,
+            ...(image
+              ? { image: { mimeType: image.mimeType, width: image.width, height: image.height } }
+              : {}),
           }),
         },
+        ...(image ? [{ type: 'image' as const, data: image.data, mimeType: image.mimeType }] : []),
       ],
       isError: false,
     };
@@ -584,7 +608,7 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
     // Small delay to ensure element is fully rendered after scrollIntoView
     await new Promise((resolve) => setTimeout(resolve, SCREENSHOT_CONSTANTS.SCRIPT_INIT_DELAY));
 
-    const visibleCaptureDataUrl = await chrome.tabs.captureVisibleTab({
+    const visibleCaptureDataUrl = await captureVisibleTabPaced(tabId, {
       format: 'png',
     });
     if (!visibleCaptureDataUrl) {
@@ -710,7 +734,7 @@ class ScreenshotTool extends BaseBrowserToolExecutor {
         setTimeout(resolve, SCREENSHOT_CONSTANTS.CAPTURE_STITCH_DELAY_MS),
       );
 
-      const dataUrl = await chrome.tabs.captureVisibleTab({ format: 'png' });
+      const dataUrl = await captureVisibleTabPaced(tabId, { format: 'png' });
       if (!dataUrl) throw new Error('captureVisibleTab returned empty during full page capture');
       assertScreenshotDataUrl(dataUrl, `Screenshot part ${partIndex + 1}`);
       capturedDataUrlBytes += dataUrl.length;

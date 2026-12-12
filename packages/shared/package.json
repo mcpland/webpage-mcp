@@ -19,8 +19,8 @@
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
-    "lint": "npx eslint \"src/**/*.{js,ts}\"",
-    "lint:fix": "npx eslint \"src/**/*.{js,ts}\" --fix",
+    "lint": "eslint \"src/**/*.{js,ts}\"",
+    "lint:fix": "eslint \"src/**/*.{js,ts}\" --fix",
     "format": "prettier --write \"src/**/*.{js,ts,json}\""
   },
   "files": [
@@ -32,8 +32,8 @@
     "tsup": "^8.4.0"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.11.0",
-    "zod": "^3.24.4"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "4.6.7"
   },
   "repository": {
     "type": "git",

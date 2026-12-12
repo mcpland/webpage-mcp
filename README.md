@@ -186,6 +186,25 @@ The Chrome extension and the `webpage-mcp` npm package are built and released fr
 
 We aim to keep nearby versions compatible. If you run into connection, protocol, or tool behavior issues, first make sure the Chrome extension and the MCP npm package use the same version for the best compatibility.
 
+#### Upgrading from 0.10.2 to 0.11.0
+
+- **Screenshots.** `chrome_screenshot` now returns an inline MCP image by default. For a PNG in Downloads, pass `{ "storeBase64": false, "savePng": true }`. For inline captures, read `data` and `mimeType` from the `image` content block. This also applies to the `screenshot` and `zoom` actions of `chrome_computer`.
+- **Keyboard and forms.** `chrome_computer` reports an error for unknown key names. Use `action: "type"` for literal text. With `action: "fill_form"`, inspect `results` for each field. A partial fill sets the payload's `success` to `false`; if every field fails, the MCP result also sets `isError` to `true`.
+- **Navigation and frame references.** `chrome_navigate` waits for the page to load by default. Pass `waitUntil: "commit"` to resume when navigation commits. Pass references from `chrome_read_page` back verbatim, including iframe prefixes such as `f5:ref_3`.
+
+During a staggered rollout, the installed extension determines the screenshot format. Returning a snapshot with `chrome_navigate` also requires the updated extension. A client supporting both screenshot formats can request `storeBase64: true` and read either response.
+
+```js
+const result = await client.callTool({
+  name: "chrome_screenshot",
+  arguments: { storeBase64: true },
+});
+const text = result.content.find((block) => block.type === "text");
+if (result.isError) throw new Error(text?.text ?? "Screenshot failed");
+const image = result.content.find((block) => block.type === "image");
+const base64 = image?.data ?? JSON.parse(text.text).base64Data;
+```
+
 ### Build From Source (Developers)
 
 <details>
@@ -296,6 +315,35 @@ codex mcp add webpage-mcp -- npx -y -p webpage-mcp@latest webpage-mcp-stdio
 
 Claude Desktop uses the same `command` and `args` values in `claude_desktop_config.json`. This setup
 does not start an HTTP listener or open a TCP port.
+
+#### Choosing Which Tools Are Exposed
+
+Every listed tool's schema is sent to the model on each request. Set `WEBPAGE_MCP_TOOLSET` in the
+MCP client's `env` to expose fewer tools:
+
+```json
+{
+  "mcpServers": {
+    "webpage-mcp": {
+      "command": "npx",
+      "args": ["-y", "-p", "webpage-mcp@latest", "webpage-mcp-stdio"],
+      "env": { "WEBPAGE_MCP_TOOLSET": "core" }
+    }
+  }
+}
+```
+
+| Value           | Exposes                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `all` (default) | Every tool                                                                                                                                                                                             |
+| `core`          | Everyday browsing: tabs, `chrome_navigate`, `chrome_read_page`, `chrome_get_web_content`, `chrome_screenshot`, `chrome_computer`, click / fill / keyboard, `chrome_handle_dialog`, `chrome_javascript` |
+| `browser`       | All browser tools, without the workflow / record-replay tools                                                                                                                                          |
+| `workflow`      | Workflow and record-replay tools, including `workflow_run`                                                                                                                                             |
+
+Combine entries with commas and add single tools by name (`core,chrome_console`); prefix an entry
+with `-` to remove it (`all,-workflow` or just `-chrome_gif_recorder`). Calls to tools outside the
+set are refused. The setting is read by `webpage-mcp-stdio` or `webpage-mcp-server`, the process
+your MCP client starts, not by the native host.
 
 ### Optional Streamable HTTP (Local or Remote)
 
@@ -450,7 +498,7 @@ Important:
 | `chrome_bookmark_add`              | Add a new bookmark                                                                        |
 | `chrome_bookmark_delete`           | Delete a bookmark                                                                         |
 | `chrome_switch_tab`                | Switch to a specific tab                                                                  |
-| `chrome_close_tabs`                | Close one or more tabs                                                                    |
+| `chrome_close_tabs`                | Close tabs by ID, exact URL, or explicit HTTP(S) Chrome match pattern                     |
 | `chrome_upload_file`               | Upload files to web forms via CDP                                                         |
 | `chrome_handle_dialog`             | Handle JavaScript dialogs (alert/confirm/prompt)                                          |
 | `chrome_handle_download`           | Wait for and retrieve download details                                                    |
@@ -459,6 +507,8 @@ Important:
 | `performance_start_trace`          | Start a performance trace recording                                                       |
 | `performance_stop_trace`           | Stop the active performance trace                                                         |
 | `performance_analyze_insight`      | Get a lightweight summary of the last recorded trace                                      |
+
+For `chrome_close_tabs` and recorded `closeTab` steps, `url` matches the full address, including the query and fragment. To migrate a saved workflow that intentionally closed several pages by URL prefix, use an explicit match pattern such as `"urlPattern": "https://example.com/reports/*"`.
 
 ## Additional Capabilities
 
@@ -519,6 +569,21 @@ cd app/chrome-extension && pnpm test
 # MCP server tests (Vitest)
 cd app/mcp-server && pnpm test
 ```
+
+The browser e2e suite drives the built extension and MCP server through real tool calls in Chrome
+for Testing (branded Chrome ignores `--load-extension`) against local fixture pages. It runs in an
+isolated temp profile, HOME and native host socket, so your own Chrome and `~/.webpage-mcp` are
+untouched:
+
+```bash
+pnpm build:shared && pnpm build:mcp && pnpm build:extension
+WEBPAGE_MCP_CHROME_BINARY=/path/to/chrome-for-testing pnpm test:e2e:browser
+# A subset, with the browser visible: ... pnpm test:e2e:browser dialogs iframe-refs --headful
+```
+
+To compare control of **already-open Chrome tabs**, run `pnpm bench:existing-chrome` with the
+same Chrome for Testing binary. The [benchmark guide and 0.11.0 results](docs/benchmarks/existing-chrome.md)
+cover released artifacts, the Chrome DevTools MCP adapter, the independent page checks and per-task metrics.
 
 ### Linting & Formatting
 

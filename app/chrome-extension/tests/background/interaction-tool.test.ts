@@ -73,6 +73,49 @@ describe('interaction tools', () => {
     expect(tryGetTab).not.toHaveBeenCalled();
   });
 
+  it('discards a workflow click whose target resolves after cancellation', async () => {
+    const cancel = new AbortController();
+    vi.spyOn(clickTool as any, 'tryGetTab').mockResolvedValue(makeTab({ url: 'https://example.com/' }));
+    vi.spyOn(clickTool as any, 'resolveTarget').mockImplementation(async () => {
+      cancel.abort();
+      return { nativeCoordinates: { x: 10, y: 10 }, elementInfo: {} };
+    });
+    const result = await clickTool.execute({ tabId: 7, background: true, coordinates: { x: 10, y: 10 } }, { signal: cancel.signal });
+    expect(result.isError).toBe(true);
+    expect(mocks.attach).not.toHaveBeenCalled();
+    expect(mocks.tabsSendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(['press reply', 'release attach'])('balances an interrupted %s without activating the control', async phase => {
+    vi.spyOn(clickTool as any, 'tryGetTab').mockResolvedValue(makeTab({ url: 'https://example.com/' }));
+    const controller = new AbortController();
+    mocks.sendCommand.mockImplementation(async (_tabId, _method, params, _signal, onSubmitted) => {
+      if (params?.type === 'mousePressed') {
+        onSubmitted();
+        if (phase === 'release attach') return {};
+      }
+      if (params?.type === 'mousePressed' || (params?.type === 'mouseReleased' && params.clickCount === 1)) {
+        controller.abort();
+        throw controller.signal.reason;
+      }
+      return {};
+    });
+    const result = await clickTool.execute({ tabId: 7, coordinates: { x: 3, y: 5 }, background: true },
+      { signal: controller.signal });
+    expect(result.isError).toBe(true);
+    const releases = mocks.sendCommand.mock.calls.filter(call => call[2]?.type === 'mouseReleased' && call[2].clickCount === 0);
+    // Move outside the old document before releasing, even when its own window
+    // capture listener was registered before the extension.
+    const commands = mocks.sendCommand.mock.calls.filter(call => call[1] === 'Input.dispatchMouseEvent');
+    expect(commands.slice(-2).map(call => call[2])).toEqual([
+      expect.objectContaining({ type: 'mouseMoved', x: -1_000_000, y: -1_000_000, buttons: 0 }),
+      expect.objectContaining({ type: 'mouseReleased', button: 'none', buttons: 0 }),
+    ]);
+    expect(releases).toHaveLength(1);
+    expect(releases[0][2]).toMatchObject({ x: -1_000_000, y: -1_000_000, buttons: 0, clickCount: 0 });
+    expect(releases[0][3].aborted).toBe(false);
+  });
+
   it('uses CDP native click dispatch for public pages', async () => {
     const tryGetTab = vi.spyOn(clickTool as any, 'tryGetTab').mockResolvedValue(
       makeTab({
@@ -110,16 +153,18 @@ describe('interaction tools', () => {
       false,
       'ISOLATED',
       false,
-      undefined,
+      [0],
     );
-    expect(mocks.tabsSendMessage).toHaveBeenCalledWith(7, {
-      action: 'focusByRef',
-      ref: 'ref_click',
-    });
-    expect(mocks.tabsSendMessage).toHaveBeenCalledWith(7, {
-      action: 'resolveRef',
-      ref: 'ref_click',
-    });
+    expect(mocks.tabsSendMessage).toHaveBeenCalledWith(
+      7,
+      { action: 'focusByRef', ref: 'ref_click' },
+      { frameId: 0 },
+    );
+    expect(mocks.tabsSendMessage).toHaveBeenCalledWith(
+      7,
+      { action: 'resolveRef', ref: 'ref_click' },
+      { frameId: 0 },
+    );
     expect(mocks.attach).toHaveBeenCalledWith(7, 'click');
     expect(mocks.sendCommand).toHaveBeenCalledWith(
       7,
@@ -132,12 +177,14 @@ describe('interaction tools', () => {
         buttons: 0,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
     );
     expect(mocks.sendCommand).toHaveBeenCalledWith(
       7,
       'Input.dispatchMouseEvent',
       {
         type: 'mousePressed',
+        timestamp: expect.any(Number),
         x: 120,
         y: 260,
         button: 'left',
@@ -145,6 +192,8 @@ describe('interaction tools', () => {
         clickCount: 1,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
+      expect.any(Function),
     );
     expect(mocks.sendCommand).toHaveBeenCalledWith(
       7,
@@ -158,6 +207,8 @@ describe('interaction tools', () => {
         clickCount: 1,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
+      expect.any(Function),
     );
     expect(mocks.detach).toHaveBeenCalledWith(7, 'click');
     expect(mocks.tabsSendMessage).not.toHaveBeenCalledWith(7, {
@@ -232,12 +283,14 @@ describe('interaction tools', () => {
         buttons: 0,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
     );
     expect(mocks.sendCommand).toHaveBeenCalledWith(
       7,
       'Input.dispatchMouseEvent',
       {
         type: 'mousePressed',
+        timestamp: expect.any(Number),
         x: 220,
         y: 330,
         button: 'left',
@@ -245,6 +298,8 @@ describe('interaction tools', () => {
         clickCount: 1,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
+      expect.any(Function),
     );
     expect(mocks.sendCommand).toHaveBeenCalledWith(
       7,
@@ -258,6 +313,8 @@ describe('interaction tools', () => {
         clickCount: 1,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
+      expect.any(Function),
     );
   });
 
@@ -400,8 +457,7 @@ describe('interaction tools', () => {
       ['inject-scripts/accessibility-tree-helper.js'],
       false,
       'ISOLATED',
-      false,
-      undefined,
+      true,
     );
     expect(injectContentScript).toHaveBeenNthCalledWith(
       2,
@@ -412,11 +468,17 @@ describe('interaction tools', () => {
       false,
       [21],
     );
-    expect(mocks.tabsSendMessage).toHaveBeenNthCalledWith(1, 7, {
-      action: 'ensureRefForSelector',
-      selector: 'iframe[data-app] |> button.save',
-      isXPath: false,
-    });
+    // Composite selectors are bridged by the top frame's helper.
+    expect(mocks.tabsSendMessage).toHaveBeenNthCalledWith(
+      1,
+      7,
+      {
+        action: 'ensureRefForSelector',
+        selector: 'iframe[data-app] |> button.save',
+        isXPath: false,
+      },
+      { frameId: 0 },
+    );
     expect(mocks.tabsSendMessage).toHaveBeenNthCalledWith(
       2,
       7,
@@ -446,6 +508,7 @@ describe('interaction tools', () => {
         buttons: 0,
         modifiers: 0,
       },
+      expect.any(AbortSignal),
     );
   });
 
@@ -494,5 +557,91 @@ describe('interaction tools', () => {
     );
     expect(tryGetTab).toHaveBeenCalledWith(7);
     expect(injectContentScript).not.toHaveBeenCalled();
+  });
+
+  it('refuses DOM helper fallback when dialog auto-handling is requested and CDP is unavailable', async () => {
+    vi.spyOn(clickTool as any, 'tryGetTab').mockResolvedValue(
+      makeTab({ url: 'https://example.com/' }),
+    );
+    const injectContentScript = vi
+      .spyOn(clickTool as any, 'injectContentScript')
+      .mockResolvedValue(undefined);
+    mocks.attach.mockRejectedValueOnce(new Error('Debugger busy'));
+
+    const result = await clickTool.execute({
+      tabId: 7,
+      coordinates: { x: 10, y: 20 },
+      dialog: 'accept',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(String((result.content[0] as { text?: string }).text)).toContain(
+      'Automatic dialog responses require a debugger connection',
+    );
+    expect(injectContentScript).not.toHaveBeenCalled();
+  });
+
+  it('does not double-click via DOM helper when CDP fails after dispatch starts', async () => {
+    vi.spyOn(clickTool as any, 'tryGetTab').mockResolvedValue(
+      makeTab({ url: 'https://example.com/' }),
+    );
+    const injectContentScript = vi
+      .spyOn(clickTool as any, 'injectContentScript')
+      .mockResolvedValue(undefined);
+    mocks.attach.mockResolvedValueOnce(undefined);
+    mocks.detach.mockResolvedValueOnce(undefined);
+    mocks.sendCommand.mockImplementation(async (_tabId: number, method: string) => {
+      if (method === 'Input.dispatchMouseEvent') throw new Error('Detached mid-click');
+      return {};
+    });
+
+    const result = await clickTool.execute({
+      tabId: 7,
+      coordinates: { x: 10, y: 20 },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(String((result.content[0] as { text?: string }).text)).toContain('Detached mid-click');
+    expect(injectContentScript).not.toHaveBeenCalled();
+  });
+
+  it('does not submit if the caller cancels while the filled field regains focus', async () => {
+    const controller = new AbortController();
+    vi.spyOn(fillTool as any, 'sendMessageToTab').mockImplementation(async () => {
+      controller.abort();
+      return { success: true };
+    });
+    await expect(fillTool.submitFilledElement(7, 0, 'filled', undefined, {
+      signal: controller.signal,
+    })).rejects.toThrow();
+    expect(mocks.sendCommand.mock.calls.some(([, method]) => method === 'Input.dispatchKeyEvent')).toBe(false);
+  });
+
+  it('falls back to keyboard helper for fill submit when CDP is unavailable', async () => {
+    vi.spyOn(fillTool as any, 'tryGetTab').mockResolvedValue(
+      makeTab({ url: 'https://example.com/' }),
+    );
+    vi.spyOn(fillTool as any, 'injectContentScript').mockResolvedValue(undefined);
+    vi.spyOn(fillTool as any, 'sendMessageToTab').mockResolvedValue({ success: true });
+    mocks.attach.mockRejectedValueOnce(new Error('Debugger busy'));
+    const { keyboardTool } = await import('@/entrypoints/background/tools/browser/keyboard');
+    const helperSpy = vi
+      .spyOn(keyboardTool, 'sendHelperSteps')
+      .mockResolvedValue({ content: [], isError: false });
+
+    const result = await fillTool.execute({
+      tabId: 7,
+      selector: '#q',
+      value: 'query',
+      submit: true,
+      background: true,
+    });
+
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(String((result.content[0] as { text?: string }).text))).toMatchObject({
+      success: true,
+      submitted: true,
+    });
+    expect(helperSpy).toHaveBeenCalledOnce();
   });
 });

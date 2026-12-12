@@ -23,7 +23,7 @@ export const LEGAL_ARTIFACTS = Object.freeze({
     inventorySource: NPM_INVENTORY_ARTIFACTS.mcp.inventorySource,
     archiveInventory: NPM_INVENTORY_ARTIFACTS.mcp.archiveInventory,
     inventorySha256:
-      "b3699eeb1180a81eab2a6171dede728b4d9197323de5518fa5469d14c2eaa3a9",
+      "5950170c46d66ac609b66ad34953b61675b225f3303fef44d787f9c4f2187e28",
     requiredMarkers: Object.freeze([
       "THIRD_PARTY_COMPONENTS.json",
       "@anthropic-ai/claude-agent-sdk",
@@ -48,11 +48,11 @@ export const LEGAL_ARTIFACTS = Object.freeze({
       "app/chrome-extension/public/THIRD_PARTY_LICENSES.txt",
     archiveThirdPartyLicenses: "THIRD_PARTY_LICENSES.txt",
     thirdPartyLicensesSha256:
-      "d3a67637321e53e845d8b50f3930081432c0cbce7b2822f5a731127278c96b9c",
+      "0d725ffcd562ed2c8a329402fb35aad5acf6141f39e1d04c5637e72152ad31e0",
     inventorySource: NPM_INVENTORY_ARTIFACTS.extension.inventorySource,
     archiveInventory: NPM_INVENTORY_ARTIFACTS.extension.archiveInventory,
     inventorySha256:
-      "3c78258623e9ffbec8dea5f8dee59612195d4cf1e766b7dd34627fcf9b7b2f5c",
+      "7b87987468034c41b5120aaf459a923b683737314faa2fc0d8c707f8952ebeb6",
     requiredMarkers: Object.freeze([
       "THIRD_PARTY_COMPONENTS.json",
       "@xenova/transformers",
