@@ -32,9 +32,10 @@ function isLegacyPublishedMessage(message) {
 
 function securityAuditBody(parsed) {
   if (parsed.scope !== "security") return [true];
-  const body = parsed.body || "";
+  // conventional-commits-parser v7 can classify audit fields as Git trailers.
+  const body = [parsed.body, parsed.footer].filter(Boolean).join("\n");
   const missing = SECURITY_BODY_FIELDS.filter(
-    (field) => !new RegExp(`^${field}:\\s+\\S.*$`, "m").test(body),
+    (field) => !new RegExp(`^${field}:[ \\t]+\\S`, "m").test(body),
   );
   return [
     missing.length === 0,
