@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
@@ -41,6 +42,47 @@ test("security commits record threat, impact, completeness, and verification", (
     }),
     [true, ""],
   );
+});
+
+test("commitlint accepts complete security trailers and rejects an empty field", () => {
+  const cli = require.resolve("@commitlint/cli/cli.js");
+  function lint(threat) {
+    return spawnSync(process.execPath, [cli], {
+      cwd: new URL("../", import.meta.url),
+      encoding: "utf8",
+      input: [
+        "fix(security): validate the extension origin",
+        "",
+        "Threat: " + threat,
+        "",
+        "Impact: Unauthorized requests.",
+        "",
+        "Completeness: Check every entry point.",
+        "",
+        "Verification: Reject untrusted origins in tests.",
+        "",
+      ].join("\n"),
+    });
+  }
+
+  const valid = lint("A page can forge a request.");
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  const invalid = lint("");
+  assert.equal(invalid.status, 1, invalid.stdout + invalid.stderr);
+  assert.match(
+    invalid.stdout + invalid.stderr,
+    /non-empty body fields: Threat\b/,
+  );
+});
+
+test("a following audit field cannot supply the value of an empty field", () => {
+  const [valid, message] = rule({
+    scope: "security",
+    body: "Threat:   \nImpact: Untrusted requests.",
+    footer: "Completeness: Check all requests.\nVerification: Negative tests.",
+  });
+  assert.equal(valid, false);
+  assert.match(message, /non-empty body fields: Threat$/);
 });
 
 test("only exact published legacy messages bypass current commit rules", () => {
