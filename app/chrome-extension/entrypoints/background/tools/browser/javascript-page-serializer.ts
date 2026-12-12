@@ -31,7 +31,8 @@ export function serializeJavaScriptEvaluation(
   try {
     // These literals deliberately duplicate the public hard ceiling. The
     // remote function cannot close over imported extension constants.
-    const MIN_OUTPUT_BYTES = 1;
+    // Must match the public minimum and fit the longest truncation suffix.
+    const MIN_OUTPUT_BYTES = 64;
     const MAX_OUTPUT_BYTES = 1024 * 1024;
     const MAX_DEPTH = 6;
     const MAX_ARRAY_LENGTH = 200;
@@ -40,7 +41,28 @@ export function serializeJavaScriptEvaluation(
     const MAX_KEY_LENGTH = 512;
     const MAX_VISITED_VALUES = 4096;
     const MAX_CHUNK_CHARS = 4096;
-    const MAX_SERIALIZABLE_BIGINT = 10n ** 4096n;
+    const MAX_ENUMERATION_DURATION_MS = 100;
+    // Computed lazily only when serializing a bigint, without `**` or
+    // String.prototype.repeat, so hostile pages that poison page intrinsics
+    // cannot break unrelated evaluations or bypass the BigInt bound.
+    let cachedMaxSerializableBigInt: bigint | null | undefined;
+    const getMaxSerializableBigInt = (): bigint | null => {
+      if (cachedMaxSerializableBigInt !== undefined) {
+        return cachedMaxSerializableBigInt;
+      }
+      try {
+        let zeros = "0";
+        for (let i = 0; i < 12; i += 1) {
+          zeros += zeros;
+        }
+        const limit = BigInt("1" + zeros);
+        cachedMaxSerializableBigInt =
+          typeof limit === "bigint" && limit > BigInt(0) ? limit : null;
+      } catch {
+        cachedMaxSerializableBigInt = null;
+      }
+      return cachedMaxSerializableBigInt;
+    };
 
     const requestedInteger =
       typeof requestedMaxOutputBytes === "number" &&
@@ -548,6 +570,29 @@ export function serializeJavaScriptEvaluation(
     let truncated = false;
     let byteTruncated = false;
     let stopped = false;
+    let enumerationDeadline = 0;
+    try {
+      const startedAt = Date.now();
+      if (typeof startedAt === "number" && startedAt === startedAt) {
+        enumerationDeadline = startedAt + MAX_ENUMERATION_DURATION_MS;
+      }
+    } catch {
+      // The count ceilings remain authoritative if the page poisons Date.now.
+    }
+
+    const enumerationDeadlineExceeded = (): boolean => {
+      if (enumerationDeadline === 0) return false;
+      try {
+        const current = Date.now();
+        return (
+          typeof current !== "number" ||
+          current !== current ||
+          current > enumerationDeadline
+        );
+      } catch {
+        return true;
+      }
+    };
 
     const pushChunk = (value: string): void => {
       if (!value) return;
@@ -647,11 +692,105 @@ export function serializeJavaScriptEvaluation(
       else writeJsonString(value);
     };
 
-    const wasSeen = (value: object): boolean => {
-      for (let index = 0; index < seen.length; index += 1) {
+    const wasSeen = (value: object, depth: number): boolean => {
+      const activeDepth = MAX_DEPTH - depth;
+      for (
+        let index = 0;
+        index < activeDepth && index < seen.length;
+        index += 1
+      ) {
         if (seen[index] === value) return true;
       }
-      seen[seen.length] = value;
+      // Slots at this depth or below belong to a completed sibling branch.
+      seen.length = activeDepth;
+      seen[activeDepth] = value;
+      return false;
+    };
+
+    const readObjectTag = (value: object): string => {
+      try {
+        const tag = Object.prototype.toString.call(value);
+        return typeof tag === "string" && tag.length <= 64 ? tag : "";
+      } catch {
+        return "";
+      }
+    };
+
+    const writeSpecialObject = (
+      value: Record<string, unknown>,
+      tag: string,
+      root: boolean,
+    ): boolean => {
+      if (tag === "[object Date]") {
+        let iso = "";
+        try {
+          const toISOString = value.toISOString;
+          const candidate =
+            typeof toISOString === "function"
+              ? toISOString.call(value)
+              : undefined;
+          if (typeof candidate === "string") iso = candidate;
+        } catch {
+          // Preserve the type hint without trusting a page-provided method.
+        }
+        const sanitized = sanitizeBoundedText(iso, 128);
+        redacted = redacted || sanitized.redacted;
+        if (sanitized.truncated) markTruncated();
+        writeFixedString(
+          sanitized.text ? `[Date: ${sanitized.text}]` : "[Date]",
+          root,
+        );
+        return true;
+      }
+
+      if (tag === "[object RegExp]") {
+        let source = "";
+        let flags = "";
+        try {
+          if (typeof value.source === "string") source = value.source;
+          if (typeof value.flags === "string") flags = value.flags;
+        } catch {
+          // Preserve the type hint without trusting page-provided accessors.
+        }
+        const sanitizedSource = sanitizeBoundedText(source, 256);
+        const sanitizedFlags = sanitizeBoundedText(flags, 32);
+        redacted =
+          redacted || sanitizedSource.redacted || sanitizedFlags.redacted;
+        if (sanitizedSource.truncated || sanitizedFlags.truncated) {
+          markTruncated();
+        }
+        writeFixedString(
+          sanitizedSource.text
+            ? `[RegExp: /${sanitizedSource.text}/${sanitizedFlags.text}]`
+            : "[RegExp]",
+          root,
+        );
+        return true;
+      }
+
+      if (tag === "[object Map]" || tag === "[object Set]") {
+        const type = tag === "[object Map]" ? "Map" : "Set";
+        let size: number | null = null;
+        try {
+          const candidate = value.size;
+          if (
+            typeof candidate === "number" &&
+            candidate >= 0 &&
+            candidate <= 9_007_199_254_740_991 &&
+            candidate % 1 === 0
+          ) {
+            size = candidate;
+          }
+        } catch {
+          // Preserve the type hint without trusting page-provided accessors.
+        }
+        writeFixedString(
+          size === null ? `[${type}]` : `[${type}(${size})]`,
+          root,
+        );
+        return true;
+      }
+
       return false;
     };
 
@@ -700,9 +839,11 @@ export function serializeJavaScriptEvaluation(
         return;
       }
       if (typeof value === "bigint") {
+        const maxBigInt = getMaxSerializableBigInt();
         if (
-          value >= MAX_SERIALIZABLE_BIGINT ||
-          value <= -MAX_SERIALIZABLE_BIGINT
+          maxBigInt === null ||
+          value >= maxBigInt ||
+          value <= -maxBigInt
         ) {
           markTruncated();
           writeJsonString("[BigInt exceeds serialization limit]");
@@ -751,10 +892,13 @@ export function serializeJavaScriptEvaluation(
       }
 
       const objectValue = value as Record<string, unknown>;
-      if (wasSeen(objectValue)) {
+      if (wasSeen(objectValue, depth)) {
         writeFixedString("[Circular]", root);
         return;
       }
+
+      const objectTag = readObjectTag(objectValue);
+      if (writeSpecialObject(objectValue, objectTag, root)) return;
 
       let arrayValue = false;
       try {
@@ -814,6 +958,13 @@ export function serializeJavaScriptEvaluation(
       try {
         for (const rawKey in objectValue) {
           if (nodeLimitReached) break;
+          if (inspected >= MAX_OBJECT_KEYS || enumerationDeadlineExceeded()) {
+            hasMoreKeys = true;
+            break;
+          }
+          // Inherited enumerable keys still consume traversal work even though
+          // only own properties are emitted.
+          inspected += 1;
           let isOwn = false;
           try {
             isOwn =
@@ -824,11 +975,6 @@ export function serializeJavaScriptEvaluation(
             break;
           }
           if (!isOwn) continue;
-          if (inspected >= MAX_OBJECT_KEYS) {
-            hasMoreKeys = true;
-            break;
-          }
-          inspected += 1;
 
           const longKey = rawKey.length > MAX_KEY_LENGTH;
           const sensitiveKey = longKey || isSensitiveKey(rawKey);
@@ -910,8 +1056,9 @@ export function serializeJavaScriptEvaluation(
       ) {
         message = `${error}`;
       } else if (typeof error === "bigint") {
+        const maxBigInt = getMaxSerializableBigInt();
         message =
-          error >= MAX_SERIALIZABLE_BIGINT || error <= -MAX_SERIALIZABLE_BIGINT
+          maxBigInt === null || error >= maxBigInt || error <= -maxBigInt
             ? "[BigInt error exceeds serialization limit]"
             : `${error}`;
       } else if (typeof error === "object" || typeof error === "function") {

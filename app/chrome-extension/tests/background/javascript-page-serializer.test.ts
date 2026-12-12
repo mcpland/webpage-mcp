@@ -102,6 +102,16 @@ describe("bounded JavaScript page serializer", () => {
     expect(result.truncated).toBe(true);
   });
 
+  it("always reserves enough output budget for a visible truncation marker", () => {
+    const result = serialize("*".repeat(5_000), 1);
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") return;
+    expect(utf8Bytes(result.text)).toBeLessThanOrEqual(64);
+    expect(result.text).toContain("[truncated to 64 bytes]");
+    expect(result.truncated).toBe(true);
+  });
+
   it("enforces depth limits without recursively walking a malicious deep graph", () => {
     const root: Record<string, unknown> = {};
     let cursor = root;
@@ -159,6 +169,35 @@ describe("bounded JavaScript page serializer", () => {
     if (result.status !== "success") return;
     expect(valueReads).toBe(200);
     expect(result.text).toContain('"__truncated__":true');
+    expect(result.truncated).toBe(true);
+  });
+
+  it("charges inherited enumerable keys to the object traversal budget", () => {
+    const prototype: Record<string, unknown> = {};
+    for (let index = 0; index < 1_000; index += 1) {
+      prototype[`inherited${index}`] = index;
+    }
+    const result = serialize(Object.create(prototype), 100_000);
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") return;
+    expect(JSON.parse(result.text)).toEqual({ __truncated__: true });
+    expect(result.truncated).toBe(true);
+  });
+
+  it("stops object enumeration when its wall-clock budget expires", () => {
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValueOnce(1_000).mockReturnValue(1_101);
+    let result: ReturnType<typeof serialize>;
+    try {
+      result = serialize({ value: 1 }, 100_000);
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") return;
+    expect(JSON.parse(result.text)).toEqual({ __truncated__: true });
     expect(result.truncated).toBe(true);
   });
 
@@ -272,6 +311,42 @@ describe("bounded JavaScript page serializer", () => {
     });
   });
 
+  it("serializes shared references independently without reporting a cycle", () => {
+    const shared = { nested: { value: 1 } };
+    const result = serialize({ first: shared, second: shared });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") return;
+    expect(JSON.parse(result.text)).toEqual({
+      first: { nested: { value: 1 } },
+      second: { nested: { value: 1 } },
+    });
+    expect(result.text).not.toContain("[Circular]");
+    expect(result.truncated).toBe(false);
+  });
+
+  it("preserves bounded hints for built-in objects with no enumerable fields", () => {
+    const result = serialize({
+      date: new Date("2026-07-22T01:02:03.000Z"),
+      regexp: /hello\s+world/giu,
+      map: new Map([
+        ["first", 1],
+        ["second", 2],
+      ]),
+      set: new Set([1, 2, 3]),
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") return;
+    expect(JSON.parse(result.text)).toEqual({
+      date: "[Date: 2026-07-22T01:02:03.000Z]",
+      regexp: "[RegExp: /hello\\s+world/giu]",
+      map: "[Map(2)]",
+      set: "[Set(3)]",
+    });
+    expect(result.truncated).toBe(false);
+  });
+
   it("bounds and sanitizes huge thrown values", () => {
     const error = new Error("Bearer super-secret-token");
     error.stack = `Error: Bearer super-secret-token\n${"x".repeat(2_000_000)}`;
@@ -293,5 +368,41 @@ describe("bounded JavaScript page serializer", () => {
     if (result.status !== "error") return;
     expect(result.errorKind).toBe("syntax_error");
     expect(utf8Bytes(result.message)).toBeLessThanOrEqual(256);
+  });
+
+  it("keeps non-bigint evaluations working and fails closed on bigints when page BigInt or String.repeat is poisoned", () => {
+    const originalBigInt = globalThis.BigInt;
+    const repeatSpy = vi
+      .spyOn(String.prototype, "repeat")
+      .mockImplementation(() => {
+        throw new Error("repeat poisoned");
+      });
+    try {
+      (globalThis as any).BigInt = () => {
+        throw new Error("BigInt poisoned");
+      };
+
+      const plain = serialize({ ok: true, count: 42 });
+      expect(plain).toMatchObject({
+        status: "success",
+        text: '{"ok":true,"count":42}',
+      });
+
+      const bigVal = serialize(originalBigInt(12));
+      expect(bigVal).toMatchObject({
+        status: "success",
+        text: '"[BigInt exceeds serialization limit]"',
+        truncated: true,
+      });
+
+      const bigErr = serializeError(originalBigInt(12));
+      expect(bigErr).toMatchObject({
+        status: "error",
+        message: "[BigInt error exceeds serialization limit]",
+      });
+    } finally {
+      (globalThis as any).BigInt = originalBigInt;
+      repeatSpy.mockRestore();
+    }
   });
 });

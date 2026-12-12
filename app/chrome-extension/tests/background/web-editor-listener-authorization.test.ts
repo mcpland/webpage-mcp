@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BACKGROUND_MESSAGE_TYPES } from "@/common/message-types";
+import {
+  BACKGROUND_MESSAGE_TYPES,
+  PRIVILEGED_UI_ACTIONS,
+  PRIVILEGED_UI_SURFACES,
+} from "@/common/message-types";
 
 const nativeHostMocks = vi.hoisted(() => ({
   requestAgentRpcFetch: vi.fn(),
@@ -7,6 +11,7 @@ const nativeHostMocks = vi.hoisted(() => ({
   unsubscribeAgentStream: vi.fn(),
 }));
 const authorizationMocks = vi.hoisted(() => ({
+  addPrivilegedUiSurfaceDeactivationListener: vi.fn(),
   consumePrivilegedUiAuthorization: vi.fn(),
   validatePrivilegedUiSurfaceSession: vi.fn(),
   startPrivilegedUiSurfaceSession: vi.fn(),
@@ -50,10 +55,21 @@ describe("Web Editor listener role authorization", () => {
   let requestListener: RequestListener;
   let userScriptListener: RequestListener;
   let commandListener: (command: string) => Promise<void>;
+  let surfaceDeactivationListener: (event: {
+    surface: string;
+    surfaceSessionId: string;
+    tabId: number;
+  }) => Promise<void> | void;
 
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    authorizationMocks.addPrivilegedUiSurfaceDeactivationListener.mockImplementation(
+      (listener) => {
+        surfaceDeactivationListener = listener;
+        return vi.fn();
+      },
+    );
     authorizationMocks.validatePrivilegedUiSurfaceSession.mockResolvedValue(
       true,
     );
@@ -61,6 +77,7 @@ describe("Web Editor listener role authorization", () => {
       "a".repeat(64),
     );
     authorizationMocks.stopPrivilegedUiSurfaceSession.mockResolvedValue(true);
+    authorizationMocks.consumePrivilegedUiAuthorization.mockReturnValue(true);
     propsInjectionMocks.pruneOrphanedPropsAgentEarlyInjections.mockResolvedValue(
       undefined,
     );
@@ -183,6 +200,18 @@ describe("Web Editor listener role authorization", () => {
     );
   });
 
+  it("releases early injection when its Web Editor surface is deactivated", async () => {
+    await surfaceDeactivationListener({
+      surface: PRIVILEGED_UI_SURFACES.WEB_EDITOR,
+      surfaceSessionId: "a".repeat(64),
+      tabId: 7,
+    });
+
+    expect(
+      propsInjectionMocks.releasePropsAgentEarlyInjection,
+    ).toHaveBeenCalledWith(7, "a".repeat(64));
+  });
+
   it.each([
     BACKGROUND_MESSAGE_TYPES.WEB_EDITOR_TOGGLE,
     BACKGROUND_MESSAGE_TYPES.WEB_EDITOR_CLEAR_SELECTION,
@@ -297,6 +326,7 @@ describe("Web Editor listener role authorization", () => {
         {
           type: BACKGROUND_MESSAGE_TYPES.WEB_EDITOR_PROPS_REGISTER_EARLY_INJECTION,
           surfaceSessionId: "a".repeat(64),
+          authorizationToken: "registration-token",
         },
         contentSender(),
         sendResponse,
@@ -305,8 +335,43 @@ describe("Web Editor listener role authorization", () => {
     await vi.waitFor(() =>
       expect(
         propsInjectionMocks.registerPropsAgentEarlyInjection,
-      ).toHaveBeenCalledWith(7, "https://example.com/"),
+      ).toHaveBeenCalledWith(7, "https://example.com/", "a".repeat(64)),
     );
+    expect(
+      authorizationMocks.consumePrivilegedUiAuthorization,
+    ).toHaveBeenCalledWith(
+      "registration-token",
+      PRIVILEGED_UI_ACTIONS.WEB_EDITOR_REGISTER_PROPS_INJECTION,
+      contentSender(),
+    );
+    await vi.waitFor(() => expect(chrome.tabs.reload).toHaveBeenCalledWith(7));
+  });
+
+  it("rejects early injection without a one-time authorization", async () => {
+    authorizationMocks.consumePrivilegedUiAuthorization.mockReturnValue(false);
+    const sendResponse = vi.fn();
+
+    expect(
+      userScriptListener(
+        {
+          type: BACKGROUND_MESSAGE_TYPES.WEB_EDITOR_PROPS_REGISTER_EARLY_INJECTION,
+          surfaceSessionId: "a".repeat(64),
+        },
+        contentSender(),
+        sendResponse,
+      ),
+    ).toBe(true);
+
+    await vi.waitFor(() =>
+      expect(sendResponse).toHaveBeenCalledWith({
+        success: false,
+        error: "Props early injection authorization is missing or expired.",
+      }),
+    );
+    expect(
+      propsInjectionMocks.registerPropsAgentEarlyInjection,
+    ).not.toHaveBeenCalled();
+    expect(chrome.tabs.reload).not.toHaveBeenCalled();
   });
 
   it("routes an authenticated props operation only to the sender document", async () => {

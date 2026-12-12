@@ -23,15 +23,19 @@ export const LEGAL_ARTIFACTS = Object.freeze({
     inventorySource: NPM_INVENTORY_ARTIFACTS.mcp.inventorySource,
     archiveInventory: NPM_INVENTORY_ARTIFACTS.mcp.archiveInventory,
     inventorySha256:
-      "1de45f90aee4b6efce1c6977cbd82c825644bbab5a4967eb812e507b6a5b524a",
+      "5950170c46d66ac609b66ad34953b61675b225f3303fef44d787f9c4f2187e28",
     requiredMarkers: Object.freeze([
       "THIRD_PARTY_COMPONENTS.json",
       "@anthropic-ai/claude-agent-sdk",
+      "@anthropic-ai/sdk",
+      "@hono/node-server",
       "SEE LICENSE IN README.md",
       "chrome-devtools-frontend",
       "BSD-3-Clause",
       "drizzle-orm",
       "Apache-2.0",
+      "hono",
+      "zod",
       "MIT",
     ]),
   }),
@@ -44,11 +48,11 @@ export const LEGAL_ARTIFACTS = Object.freeze({
       "app/chrome-extension/public/THIRD_PARTY_LICENSES.txt",
     archiveThirdPartyLicenses: "THIRD_PARTY_LICENSES.txt",
     thirdPartyLicensesSha256:
-      "d3a67637321e53e845d8b50f3930081432c0cbce7b2822f5a731127278c96b9c",
+      "0d725ffcd562ed2c8a329402fb35aad5acf6141f39e1d04c5637e72152ad31e0",
     inventorySource: NPM_INVENTORY_ARTIFACTS.extension.inventorySource,
     archiveInventory: NPM_INVENTORY_ARTIFACTS.extension.archiveInventory,
     inventorySha256:
-      "3dcaf905602d4ee57f7584e662d56c258ccaddb87ef5e155cd9edeee1d339782",
+      "7b87987468034c41b5120aaf459a923b683737314faa2fc0d8c707f8952ebeb6",
     requiredMarkers: Object.freeze([
       "THIRD_PARTY_COMPONENTS.json",
       "@xenova/transformers",

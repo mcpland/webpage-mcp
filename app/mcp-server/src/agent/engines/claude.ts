@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   AGENT_SESSION_MAX_THINKING_TOKENS,
   AGENT_SESSION_MAX_TURNS,
@@ -57,6 +58,12 @@ import {
   createRedactedDiagnosticError,
   redactDiagnosticText,
 } from './diagnostic-redaction';
+import {
+  assertClaudeSafeAttachment,
+  assertClaudeSafeImagePath,
+  enforceClaudeImageReadSafety,
+  enforceClaudeToolResultImageSafety,
+} from './claude-image-safety';
 
 export function describeClaudeAuthTokenConfiguration(
   authToken: string | undefined,
@@ -76,6 +83,13 @@ export function validateClaudeExecutionOptionsConfig(optionsConfig: unknown): vo
     throw new Error('ClaudeEngine: optionsConfig must be an object');
   }
   const record = optionsConfig as Record<string, unknown>;
+  for (const field of ['mcpServers', 'env'] as const) {
+    if (Object.prototype.hasOwnProperty.call(record, field)) {
+      throw new Error(
+        `ClaudeEngine: optionsConfig.${field} is not supported for persisted sessions`,
+      );
+    }
+  }
   for (const [field, maximum] of [
     ['maxTurns', AGENT_SESSION_MAX_TURNS],
     ['maxThinkingTokens', AGENT_SESSION_MAX_THINKING_TOKENS],
@@ -258,14 +272,10 @@ export class ClaudeEngine implements AgentEngine {
     // Images are passed via temp file paths appended to the prompt string
     let query: (args: { prompt: string; options?: Record<string, unknown> }) => AsyncIterable<any>;
     try {
-      // Dynamic import to avoid hard dependency - install @anthropic-ai/claude-agent-sdk to use this engine
-      // Use string variable to bypass TypeScript module resolution
-      const sdkModuleName = '@anthropic-ai/claude-agent-sdk';
-
-      const sdk = await (Function(
-        'moduleName',
-        'return import(moduleName)',
-      )(sdkModuleName) as Promise<any>);
+      // The stable launcher puts its private dependency generation on NODE_PATH.
+      // Resolve via CommonJS first, then use the absolute file URL to load the ESM SDK.
+      const sdkUrl = pathToFileURL(require.resolve('@anthropic-ai/claude-agent-sdk')).href;
+      const sdk = await import(sdkUrl);
       query = sdk.query;
     } catch (error) {
       const message = redactDiagnosticText(error, DIAGNOSTIC_ERROR_MAX_BYTES);
@@ -535,6 +545,7 @@ export class ClaudeEngine implements AgentEngine {
             `[ClaudeEngine] Using ${resolvedImagePaths.length} pre-resolved image path(s)`,
           );
           for (let index = 0; index < resolvedImagePaths.length; index++) {
+            await assertClaudeSafeImagePath(resolvedImagePaths[index]);
             imageLines.push(`Image #${index + 1} path: ${resolvedImagePaths[index]}`);
           }
         } else {
@@ -544,6 +555,7 @@ export class ClaudeEngine implements AgentEngine {
           );
           for (let index = 0; index < imageAttachments.length; index++) {
             const attachment = imageAttachments[index];
+            assertClaudeSafeAttachment(attachment);
             const tempFilePath = await this.writeAttachmentToTemp(attachment);
             tempFiles.push(tempFilePath);
             imageLines.push(`Image #${index + 1} path: ${tempFilePath}`);
@@ -654,7 +666,6 @@ export class ClaudeEngine implements AgentEngine {
         abortController: internalAbortController,
         // Pass merged env through to Claude SDK.
         env: claudeEnv,
-        stderr: recordStderr,
         spawnClaudeCodeProcess: (
           spawnOptions: Parameters<typeof spawnSupervisedClaudeCodeProcess>[0],
         ) => {
@@ -675,6 +686,20 @@ export class ClaudeEngine implements AgentEngine {
             }),
           );
           return supervisedProcess.process;
+        },
+        // Programmatic hooks cannot be supplied by persisted session options.
+        // Inspect file content before the affected embedded Sharp loaders run.
+        hooks: {
+          PreToolUse: [
+            {
+              hooks: [enforceClaudeImageReadSafety],
+            },
+          ],
+          PostToolUse: [
+            {
+              hooks: [enforceClaudeToolResultImageSafety],
+            },
+          ],
         },
       };
 
@@ -721,13 +746,6 @@ export class ClaudeEngine implements AgentEngine {
         }
 
         if (
-          optionsRecord.mcpServers &&
-          typeof optionsRecord.mcpServers === 'object' &&
-          !Array.isArray(optionsRecord.mcpServers)
-        ) {
-          queryOptions.mcpServers = optionsRecord.mcpServers;
-        }
-        if (
           optionsRecord.outputFormat &&
           typeof optionsRecord.outputFormat === 'object' &&
           !Array.isArray(optionsRecord.outputFormat)
@@ -744,46 +762,15 @@ export class ClaudeEngine implements AgentEngine {
         ) {
           queryOptions.sandbox = optionsRecord.sandbox;
         }
-
-        // Merge session-level env overrides with base claudeEnv
-        // Session env takes precedence over process env (useful for per-session API keys, etc.)
-        if (
-          optionsRecord.env &&
-          typeof optionsRecord.env === 'object' &&
-          !Array.isArray(optionsRecord.env)
-        ) {
-          const sessionEnv = optionsRecord.env as Record<string, unknown>;
-          const mergedEnv = { ...claudeEnv };
-          for (const [key, value] of Object.entries(sessionEnv)) {
-            if (typeof value === 'string') {
-              mergedEnv[key] = value;
-            }
-          }
-          // Ensure Node.js bin directory is still in PATH after merge
-          // Session may have overwritten PATH, which would break child processes
-          const nodeBinDir = path.dirname(process.execPath);
-          const mergedPath = mergedEnv.PATH || mergedEnv.Path || '';
-          if (!mergedPath.includes(nodeBinDir)) {
-            mergedEnv.PATH = [nodeBinDir, mergedPath].filter(Boolean).join(path.delimiter);
-          }
-          queryOptions.env = mergedEnv;
-        }
       }
 
       // Inject the local Webpage MCP server based on project preference.
-      // This only controls the built-in "webpage-mcp" entry; user-configured MCP servers remain untouched.
+      // Persisted sessions cannot add process-spawning MCP entries. Only the
+      // product-owned stdio bridge is admitted here.
       const WEBPAGE_MCP_SERVER_NAME = 'webpage-mcp';
       if (enableWebpageMcp) {
         const stdioConfig = resolveWebpageMcpStdioConfig(this.instanceId);
-        const existingMcpServers =
-          queryOptions.mcpServers &&
-          typeof queryOptions.mcpServers === 'object' &&
-          !Array.isArray(queryOptions.mcpServers)
-            ? (queryOptions.mcpServers as Record<string, unknown>)
-            : {};
-
         queryOptions.mcpServers = {
-          ...existingMcpServers,
           [WEBPAGE_MCP_SERVER_NAME]: {
             type: 'stdio',
             command: stdioConfig.command,
@@ -797,21 +784,7 @@ export class ClaudeEngine implements AgentEngine {
             DIAGNOSTIC_ERROR_MAX_BYTES,
           ),
         );
-      } else if (
-        queryOptions.mcpServers &&
-        typeof queryOptions.mcpServers === 'object' &&
-        !Array.isArray(queryOptions.mcpServers)
-      ) {
-        // If Webpage MCP is disabled, remove it from existing mcpServers if present
-        const existing = queryOptions.mcpServers as Record<string, unknown>;
-        if (WEBPAGE_MCP_SERVER_NAME in existing) {
-          const { [WEBPAGE_MCP_SERVER_NAME]: _removed, ...rest } = existing;
-          if (Object.keys(rest).length > 0) {
-            queryOptions.mcpServers = rest;
-          } else {
-            delete (queryOptions as Record<string, unknown>).mcpServers;
-          }
-        }
+      } else {
         console.error('[ClaudeEngine] Webpage MCP server disabled');
       }
 
@@ -1018,9 +991,9 @@ export class ClaudeEngine implements AgentEngine {
                   const accumulator = pendingToolInputs.get(blockIndex)!.inputJson;
                   accumulator.append(boundedPartial.text);
                   if (boundedPartial.truncated) {
-                    // Force the accumulator's own truncation flag so the JSON
-                    // is never parsed and the emitted metadata reports it.
-                    accumulator.append('....');
+                    accumulator.markTruncated(
+                      boundedPartial.observedBytes - boundedPartial.retainedBytes,
+                    );
                   }
                 }
                 break;

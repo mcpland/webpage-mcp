@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "sdk": {
+    "name": "@anthropic-ai/claude-agent-sdk",
+    "version": "0.3.231"
+  },
+  "platformPackages": [
+    "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+    "@anthropic-ai/claude-agent-sdk-darwin-x64",
+    "@anthropic-ai/claude-agent-sdk-linux-arm64",
+    "@anthropic-ai/claude-agent-sdk-linux-arm64-musl",
+    "@anthropic-ai/claude-agent-sdk-linux-x64",
+    "@anthropic-ai/claude-agent-sdk-linux-x64-musl",
+    "@anthropic-ai/claude-agent-sdk-win32-arm64",
+    "@anthropic-ai/claude-agent-sdk-win32-x64"
+  ],
+  "embeddedComponents": {
+    "sharp": "0.34.5"
+  },
+  "advisoryMitigations": {
+    "GHSA-f88m-g3jw-g9cj": {
+      "component": "sharp",
+      "version": "0.34.5",
+      "blockedFormats": [
+        "GIF",
+        "TIFF",
+        "VIPS"
+      ]
+    },
+    "GHSA-rgj7-g3m4-5g8c": {
+      "component": "sharp",
+      "version": "0.34.5",
+      "blockedFormats": [
+        "HEIF"
+      ]
+    },
+    "GHSA-wq5f-xc86-pv6w": {
+      "component": "sharp",
+      "version": "0.34.5",
+      "blockedFormats": [
+        "SVG"
+      ]
+    }
+  }
+}

@@ -1,13 +1,14 @@
+import { addAgentStreamListener, removeAgentStreamListener, type AgentStreamListener } from "../agent-stream-events";
 import {
   BACKGROUND_MESSAGE_TYPES,
   PRIVILEGED_UI_ACTIONS,
   PRIVILEGED_UI_SURFACES,
 } from "@/common/message-types";
 import {
+  isExtensionBackgroundSender,
   isExtensionPageSender,
-  isExtensionRuntimeSender,
+  isExtensionTopFrameSender,
 } from "@/common/runtime-sender-auth";
-import { sanitizeAgentStreamRelayPayload } from "@/common/agent-stream-boundaries";
 import {
   WEB_EDITOR_ACTIONS,
   type ElementChangeSummary,
@@ -21,6 +22,7 @@ import {
   unsubscribeAgentStream,
 } from "../native-host";
 import {
+  addPrivilegedUiSurfaceDeactivationListener,
   consumePrivilegedUiAuthorization,
   startPrivilegedUiSurfaceSession,
   stopPrivilegedUiSurfaceSession,
@@ -117,11 +119,7 @@ const webEditorToggleQueues = new Map<number, Promise<void>>();
 function isWebEditorUserScriptSender(
   sender: chrome.runtime.MessageSender,
 ): boolean {
-  return (
-    sender.id === chrome.runtime.id &&
-    typeof sender.tab?.id === "number" &&
-    sender.frameId === 0
-  );
+  return isExtensionTopFrameSender(sender);
 }
 
 function readWebEditorSurfaceSessionId(message: unknown): string | null {
@@ -137,12 +135,7 @@ function readWebEditorSurfaceSessionId(message: unknown): string | null {
 function isBackgroundRebroadcast(
   sender: chrome.runtime.MessageSender,
 ): boolean {
-  return (
-    sender.id === chrome.runtime.id &&
-    sender.tab === undefined &&
-    sender.url === undefined &&
-    sender.origin === undefined
-  );
+  return isExtensionBackgroundSender(sender);
 }
 
 /** Storage key prefix for TX change session data (per-tab isolation) */
@@ -192,16 +185,11 @@ async function ensureWebEditorRecoveryReady(): Promise<void> {
 function getExecutionSenderScope(
   sender: chrome.runtime.MessageSender,
 ): Pick<ExecutionOwner, "tabId" | "frameId" | "documentId"> | null {
-  const tabId = sender.tab?.id;
-  if (
-    sender.id !== chrome.runtime.id ||
-    typeof tabId !== "number" ||
-    sender.frameId !== 0
-  ) {
+  if (!isExtensionTopFrameSender(sender)) {
     return null;
   }
   return {
-    tabId,
+    tabId: sender.tab.id,
     frameId: 0,
     documentId: typeof sender.documentId === "string" ? sender.documentId : "",
   };
@@ -409,10 +397,7 @@ type SessionStatusWatchdog = ReturnType<typeof globalThis.setTimeout>;
 interface SessionStatusConnection {
   readonly subscriptionId: string;
   readonly lastRequestId: string;
-  readonly listener: (
-    message: unknown,
-    sender: chrome.runtime.MessageSender,
-  ) => void;
+  readonly listener: AgentStreamListener;
   readonly watchdog: SessionStatusWatchdog;
 }
 
@@ -420,10 +405,7 @@ interface SessionStatusSubscriptionIntent {
   readonly requestId: string;
   readonly subscriptionId: string;
   readonly token: symbol;
-  readonly listener: (
-    message: unknown,
-    sender: chrome.runtime.MessageSender,
-  ) => void;
+  readonly listener: AgentStreamListener;
   readonly watchdog: SessionStatusWatchdog;
 }
 
@@ -481,7 +463,7 @@ export async function closeSessionStatusSubscription(
   if (!boundedRequestId || intent?.requestId === boundedRequestId) {
     if (intent) {
       clearSessionStatusWatchdog(intent.watchdog);
-      chrome.runtime.onMessage.removeListener(intent.listener);
+      removeAgentStreamListener(intent.listener);
       subscriptionIds.add(intent.subscriptionId);
     }
     sseSubscriptionIntents.delete(boundedSessionId);
@@ -496,7 +478,7 @@ export async function closeSessionStatusSubscription(
     // by this older close operation after it finishes.
     sseConnections.delete(boundedSessionId);
     clearSessionStatusWatchdog(existing.watchdog);
-    chrome.runtime.onMessage.removeListener(existing.listener);
+    removeAgentStreamListener(existing.listener);
     subscriptionIds.add(existing.subscriptionId);
   }
 
@@ -535,14 +517,14 @@ export async function subscribeToSessionStatus(
   if (previousIntent) {
     sseSubscriptionIntents.delete(boundedSessionId);
     clearSessionStatusWatchdog(previousIntent.watchdog);
-    chrome.runtime.onMessage.removeListener(previousIntent.listener);
+    removeAgentStreamListener(previousIntent.listener);
   }
 
   const existing = sseConnections.get(boundedSessionId);
   if (existing) {
     sseConnections.delete(boundedSessionId);
     clearSessionStatusWatchdog(existing.watchdog);
-    chrome.runtime.onMessage.removeListener(existing.listener);
+    removeAgentStreamListener(existing.listener);
   }
 
   const requestedSubscriptionId = normalizeSessionStatusIdentifier(
@@ -550,31 +532,21 @@ export async function subscribeToSessionStatus(
     "subscriptionId",
     "subscription",
   );
-  const onMessage = (
-    message: unknown,
-    sender: chrome.runtime.MessageSender,
-  ): void => {
-    if (!isExtensionRuntimeSender(sender)) return;
-    const msg = message as {
-      type?: string;
-      payload?: { subscriptionId?: string; event?: unknown };
-    };
-    if (msg?.type !== BACKGROUND_MESSAGE_TYPES.AGENT_STREAM_EVENT) return;
-    const relay = sanitizeAgentStreamRelayPayload(msg.payload);
-    if (relay?.subscriptionId !== requestedSubscriptionId) return;
+  const onStreamEvent: AgentStreamListener = (relay) => {
+    if (relay.subscriptionId !== requestedSubscriptionId) return;
     handleSseEvent(boundedSessionId, boundedRequestId, relay.event);
   };
   const intent: SessionStatusSubscriptionIntent = {
     requestId: boundedRequestId,
     subscriptionId: requestedSubscriptionId,
     token: Symbol(boundedRequestId),
-    listener: onMessage,
+    listener: onStreamEvent,
     watchdog: createSessionStatusWatchdog(boundedSessionId, boundedRequestId),
   };
   sseSubscriptionIntents.set(boundedSessionId, intent);
   // The ID is deterministic, so the relay listener can be installed before
   // native subscription establishment and cannot miss an immediate event.
-  chrome.runtime.onMessage.addListener(onMessage);
+  addAgentStreamListener(onStreamEvent);
 
   await Promise.all(
     [previousIntent?.subscriptionId, existing?.subscriptionId]
@@ -613,7 +585,7 @@ export async function subscribeToSessionStatus(
     sseConnections.set(boundedSessionId, {
       subscriptionId: boundedSubscriptionId,
       lastRequestId: boundedRequestId,
-      listener: onMessage,
+      listener: onStreamEvent,
       watchdog: intent.watchdog,
     });
     setExecutionStatus(boundedRequestId, "running", "Agent processing...");
@@ -625,14 +597,14 @@ export async function subscribeToSessionStatus(
       ownedFailure = true;
       sseSubscriptionIntents.delete(boundedSessionId);
       clearSessionStatusWatchdog(pending.watchdog);
-      chrome.runtime.onMessage.removeListener(pending.listener);
+      removeAgentStreamListener(pending.listener);
     }
     const active = sseConnections.get(boundedSessionId);
     if (subscriptionId && active?.subscriptionId === subscriptionId) {
       ownedFailure = true;
       sseConnections.delete(boundedSessionId);
       clearSessionStatusWatchdog(active.watchdog);
-      chrome.runtime.onMessage.removeListener(active.listener);
+      removeAgentStreamListener(active.listener);
     }
     await Promise.all(
       [
@@ -1374,7 +1346,6 @@ async function toggleEditorInTabUnlocked(
           tabId,
         );
       }
-      await releasePropsAgentEarlyInjection(tabId);
       return { active: false };
     }
 
@@ -1461,6 +1432,14 @@ async function getActiveTabId(): Promise<number | null> {
 export function initWebEditorListeners(): void {
   if (initialized) return;
   initialized = true;
+
+  addPrivilegedUiSurfaceDeactivationListener((event) => {
+    if (event.surface !== PRIVILEGED_UI_SURFACES.WEB_EDITOR) return;
+    return releasePropsAgentEarlyInjection(
+      event.tabId,
+      event.surfaceSessionId,
+    ).then(() => undefined);
+  });
 
   // MV3 lifecycle events can be dispatched immediately after worker startup;
   // register this listener synchronously before starting async reconciliation.
@@ -1603,13 +1582,29 @@ export function initWebEditorListeners(): void {
         BACKGROUND_MESSAGE_TYPES.WEB_EDITOR_PROPS_REGISTER_EARLY_INJECTION
       ) {
         (async () => {
+          if (
+            !consumePrivilegedUiAuthorization(
+              message?.authorizationToken,
+              PRIVILEGED_UI_ACTIONS.WEB_EDITOR_REGISTER_PROPS_INJECTION,
+              _sender as chrome.runtime.MessageSender,
+            )
+          ) {
+            return sendResponse({
+              success: false,
+              error:
+                "Props early injection authorization is missing or expired.",
+            });
+          }
+
           const senderTab = (_sender as chrome.runtime.MessageSender)?.tab;
           const senderTabId = senderTab?.id;
           const senderTabUrl = senderTab?.url;
+          const surfaceSessionId = readWebEditorSurfaceSessionId(message);
 
           if (
             typeof senderTabId !== "number" ||
-            typeof senderTabUrl !== "string"
+            typeof senderTabUrl !== "string" ||
+            !surfaceSessionId
           ) {
             return sendResponse({
               success: false,
@@ -1621,6 +1616,7 @@ export function initWebEditorListeners(): void {
             const result = await registerPropsAgentEarlyInjection(
               senderTabId,
               senderTabUrl,
+              surfaceSessionId,
             );
 
             // Respond first, then reload (to avoid message port closing during navigation)

@@ -17,8 +17,6 @@ export enum MessageTarget {
 
 // Background script message types
 export const BACKGROUND_MESSAGE_TYPES = {
-  SWITCH_SEMANTIC_MODEL: "switch_semantic_model",
-  GET_MODEL_STATUS: "get_model_status",
   UPDATE_MODEL_STATUS: "update_model_status",
   GET_STORAGE_STATS: "get_storage_stats",
   CLEAR_ALL_DATA: "clear_all_data",
@@ -32,7 +30,6 @@ export const BACKGROUND_MESSAGE_TYPES = {
   GET_NATIVE_AUTH_TOKEN: "get_native_auth_token",
   SERVER_STATUS_CHANGED: "server_status_changed",
   SERVER_INSTANCES_CHANGED: "server_instances_changed",
-  INITIALIZE_SEMANTIC_ENGINE: "initialize_semantic_engine",
   // Record & Replay background control and queries
   RR_START_RECORDING: "rr_start_recording",
   RR_STOP_RECORDING: "rr_stop_recording",
@@ -237,6 +234,8 @@ export const PRIVILEGED_UI_ACTIONS = {
   WEB_EDITOR_APPLY: "web_editor_apply",
   WEB_EDITOR_CANCEL: "web_editor_cancel",
   WEB_EDITOR_OPEN_SOURCE: "web_editor_open_source",
+  WEB_EDITOR_REGISTER_PROPS_INJECTION:
+    "web_editor_register_props_injection",
 } as const;
 
 export type PrivilegedUiAction =
@@ -258,6 +257,8 @@ export const PRIVILEGED_UI_ACTION_SURFACES: Readonly<
   [PRIVILEGED_UI_ACTIONS.WEB_EDITOR_APPLY]: PRIVILEGED_UI_SURFACES.WEB_EDITOR,
   [PRIVILEGED_UI_ACTIONS.WEB_EDITOR_CANCEL]: PRIVILEGED_UI_SURFACES.WEB_EDITOR,
   [PRIVILEGED_UI_ACTIONS.WEB_EDITOR_OPEN_SOURCE]: PRIVILEGED_UI_SURFACES.WEB_EDITOR,
+  [PRIVILEGED_UI_ACTIONS.WEB_EDITOR_REGISTER_PROPS_INJECTION]:
+    PRIVILEGED_UI_SURFACES.WEB_EDITOR,
 };
 
 export interface PrivilegedUiAuthorizeMessage {

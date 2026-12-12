@@ -398,7 +398,7 @@ describe('agent.sessions.history', () => {
     expect(response.json?.messages).toHaveLength(1);
     expect(response.json?.messages?.[0]?.content).toBe('expected session history message');
     expect(response.json?.totalCount).toBe(1);
-    expect(response.json?.pagination).toMatchObject({ limit: 100, offset: 0, hasMore: false });
+    expect(response.json?.pagination).toMatchObject({ limit: 16, offset: 0, hasMore: false });
 
     const cappedResponse = await dispatchAgentRpc(
       {
@@ -409,7 +409,7 @@ describe('agent.sessions.history', () => {
       createRpcDeps(),
     );
     expect(cappedResponse.statusCode).toBe(200);
-    expect(cappedResponse.json?.pagination?.limit).toBe(500);
+    expect(cappedResponse.json?.pagination?.limit).toBe(16);
   });
 });
 
@@ -687,7 +687,7 @@ describe('agent session public read sanitization', () => {
     expectRedactedManagementInfo(projectClaudeInfoResponse.json?.managementInfo);
   });
 
-  it('redacts session payloads returned from create, update, and reset', async () => {
+  it('returns sanitized session payloads from create, update, and reset', async () => {
     const workspaceBase = await createTempDir('session-write-sanitize-workspace-');
     const dataDir = await createTempDir('session-write-sanitize-data-');
     const dbFile = path.join(dataDir, 'agent.db');
@@ -715,9 +715,6 @@ describe('agent session public read sanitization', () => {
           optionsConfig: {
             allowedTools: ['chrome_read_page'],
             maxTurns: 3,
-            env: {
-              OPENAI_API_KEY: 'secret',
-            },
           },
         },
       },
@@ -739,9 +736,6 @@ describe('agent session public read sanitization', () => {
           optionsConfig: {
             allowedTools: ['chrome_read_page'],
             maxTurns: 3,
-            env: {
-              OPENAI_API_KEY: 'secret',
-            },
           },
         },
       },
@@ -973,7 +967,7 @@ describe('project-scoped chat message RPCs', () => {
       createRpcDeps(),
     );
     expect(cappedResponse.statusCode).toBe(200);
-    expect(cappedResponse.json?.pagination?.limit).toBe(500);
+    expect(cappedResponse.json?.pagination?.limit).toBe(16);
   });
 });
 

@@ -25,7 +25,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
-          version: 10.34.5
           run_install: false
 
       - name: Setup Node.js
@@ -33,10 +32,21 @@ jobs:
         with:
           node-version: 24
 
-      # Both scanners read committed lockfiles. Avoid installing or executing
-      # dependency lifecycle code in this advisory-only workflow.
+      # The Claude platform package contains the runtime binary whose embedded
+      # components are audited below. Install it without lifecycle scripts.
+      - name: Install audited npm runtime without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # Scan both committed dependency closures and the installed platform binary.
       - name: Audit production npm dependencies
         run: pnpm audit --prod
+
+      - name: Audit published MCP dependency closure
+        run: |
+          pnpm shrinkwrap:mcp:check
+          pnpm shrinkwrap:mcp:check-current
+          npm audit --omit=dev --package-lock-only --prefix app/mcp-server --audit-level=low
+          pnpm audit:mcp-bundle
 
       - name: Install pinned Rust toolchain
         run: |
@@ -52,5 +62,5 @@ jobs:
       - name: Audit Rust dependencies
         run: |
           cargo metadata --manifest-path packages/wasm-simd/Cargo.toml --all-features --locked --format-version 1 > /dev/null
-          "$RUNNER_TEMP/webpage-mcp-cargo-deny/cargo-deny" --manifest-path packages/wasm-simd/Cargo.toml --all-features check advisories
+          "$RUNNER_TEMP/webpage-mcp-cargo-deny/cargo-deny" --manifest-path packages/wasm-simd/Cargo.toml --all-features check --config deny.toml advisories
           git diff --exit-code -- packages/wasm-simd/Cargo.lock

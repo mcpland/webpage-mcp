@@ -11,14 +11,21 @@
     "build:mcp": "pnpm --filter webpage-mcp build",
     "build:extension": "pnpm --filter webpage-mcp-connector build",
     "build:wasm": "pnpm --filter @webpage-mcp/wasm-simd build",
-    "build": "pnpm -r --filter='!@webpage-mcp/wasm-simd' build",
+    "build": "pnpm -r --filter=!@webpage-mcp/wasm-simd --fail-if-no-match build",
     "zip": "pnpm build && pnpm --filter webpage-mcp-connector zip",
     "copy:wasm": "pnpm --filter @webpage-mcp/wasm-simd copy:artifacts",
     "verify:wasm": "pnpm --filter @webpage-mcp/wasm-simd verify:artifacts",
+    "verify:wasm:runtime": "pnpm --filter @webpage-mcp/wasm-simd verify:runtime",
     "verify:ort": "pnpm --filter webpage-mcp-connector verify:ort",
-    "test:release": "node --test scripts/release-preflight.test.mjs scripts/set-app-version.test.mjs scripts/npm-dist-tag.test.mjs scripts/legal-notices.test.mjs scripts/npm-license-inventory.test.mjs scripts/install-cargo-deny.test.mjs scripts/verify-release-tag-sha.test.mjs",
+    "test:release": "node --test scripts/release-preflight.test.mjs scripts/set-app-version.test.mjs scripts/legal-notices.test.mjs scripts/npm-license-inventory.test.mjs scripts/mcp-npm-shrinkwrap.test.mjs scripts/mcp-bundle-components.test.mjs scripts/claude-sdk-runtime-policy.test.mjs scripts/audit-mcp-bundle.test.mjs scripts/install-cargo-deny.test.mjs scripts/install-wasm-pack.test.mjs scripts/verify-release-tag-sha.test.mjs",
     "legal:check": "node ./scripts/legal-notices.mjs check",
-    "test:workspace": "node --test scripts/clean-workspace.test.mjs app/chrome-extension/scripts/rename-zip.test.mjs app/chrome-extension/scripts/ort-artifacts.test.mjs app/chrome-extension/scripts/bundle-code-policy.test.mjs",
+    "test:e2e:browser": "node ./scripts/browser-e2e/run.mjs",
+    "bench:existing-chrome": "node ./scripts/existing-chrome/run.mjs",
+    "test:workspace": "node --test scripts/clean-workspace.test.mjs scripts/prettier-ignore.test.mjs scripts/commitlint-security.test.mjs scripts/browser-native-smoke-identity.test.mjs scripts/verify-browser-native-handshake.test.mjs packages/wasm-simd/scripts/wasm-build-platform.test.mjs app/chrome-extension/scripts/rename-zip.test.mjs app/chrome-extension/scripts/ort-artifacts.test.mjs app/chrome-extension/scripts/bundle-code-policy.test.mjs app/chrome-extension/scripts/verify-page-functions.test.mjs",
+    "shrinkwrap:mcp": "node ./scripts/mcp-npm-shrinkwrap.mjs refresh",
+    "shrinkwrap:mcp:check": "node ./scripts/mcp-npm-shrinkwrap.mjs check",
+    "shrinkwrap:mcp:check-current": "node ./scripts/mcp-npm-shrinkwrap.mjs check-current",
+    "audit:mcp-bundle": "node ./scripts/audit-mcp-bundle.mjs",
     "dev:shared": "pnpm --filter webpage-mcp-shared dev",
     "dev:mcp": "pnpm --filter webpage-mcp dev",
     "dev:extension": "pnpm --filter webpage-mcp-connector dev",
@@ -39,6 +46,7 @@
     "@eslint/js": "^9.25.1",
     "@typescript-eslint/eslint-plugin": "^8.32.0",
     "@typescript-eslint/parser": "^8.32.0",
+    "acorn": "8.16.0",
     "commitizen": "^4.3.1",
     "cz-conventional-changelog": "^3.3.0",
     "eslint": "^9.26.0",
@@ -48,12 +56,12 @@
     "lint-staged": "^15.5.1",
     "prettier": "^3.5.3",
     "typescript": "^5.8.3",
-    "typescript-eslint": "^8.32.0"
+    "typescript-eslint": "^8.32.0",
+    "yaml": "2.8.3"
   },
   "lint-staged": {
     "**/*.{js,jsx,ts,tsx}": [
-      "eslint --fix",
-      "prettier --write"
+      "eslint --fix"
     ],
     "**/*.{json,md,yaml,html,css}": [
       "prettier --write"

@@ -9,8 +9,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertCanonicalWasmBuildPlatform } from "./wasm-build-platform.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const crateDir = resolve(scriptDir, "..");
@@ -23,6 +24,22 @@ const artifactNames = ["simd_math.js", "simd_math_bg.wasm"];
 function fail(message) {
   throw new Error(`[wasm-simd] ${message}`);
 }
+
+function resolveWasmPackBinary() {
+  const configured = process.env.WASM_PACK_BINARY;
+  if (configured === undefined) return "wasm-pack";
+  if (
+    configured.length === 0 ||
+    !isAbsolute(configured) ||
+    Buffer.byteLength(configured, "utf8") > 4095 ||
+    /[\u0000-\u001f\u007f]/.test(configured)
+  ) {
+    fail("WASM_PACK_BINARY must be a bounded absolute path without controls");
+  }
+  return configured;
+}
+
+const wasmPackBinary = resolveWasmPackBinary();
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -60,7 +77,7 @@ function assertEqualList(label, actual, expected) {
 
 async function loadManifest() {
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  if (manifest.schemaVersion !== 1) {
+  if (manifest.schemaVersion !== 2) {
     fail(`unsupported artifact manifest schema: ${manifest.schemaVersion}`);
   }
   return manifest;
@@ -74,7 +91,7 @@ async function assertToolchain(manifest) {
     );
   }
 
-  const wasmPackVersion = run("wasm-pack", ["--version"], { capture: true });
+  const wasmPackVersion = run(wasmPackBinary, ["--version"], { capture: true });
   if (wasmPackVersion !== `wasm-pack ${manifest.toolchain.wasmPack}`) {
     fail(
       `wasm-pack ${manifest.toolchain.wasmPack} is required; found ${wasmPackVersion}`,
@@ -155,7 +172,7 @@ async function build(outDir) {
   const { env, forbiddenPaths } = await deterministicBuildEnvironment();
   await rm(outDir, { force: true, recursive: true });
   run(
-    "wasm-pack",
+    wasmPackBinary,
     [
       "build",
       "--target",
@@ -297,21 +314,34 @@ async function verify(manifest) {
           `${artifactName} is stale (manifest ${expectedHash}, rebuilt ${rebuiltHash}); run pnpm build:wasm`,
         );
       }
-
-      const tracked = await readFile(join(extensionWorkerDir, artifactName));
-      const trackedHash = sha256(tracked);
-      if (trackedHash !== expectedHash) {
-        fail(
-          `tracked ${artifactName} does not match artifacts.json (expected ${expectedHash}, found ${trackedHash})`,
-        );
-      }
     }
+
+    await verifyRuntime(manifest, false);
 
     console.log(
       "[wasm-simd] source rebuild, runtime behavior, hashes, and public interface verified",
     );
   } finally {
     await rm(temporaryOutput, { force: true, recursive: true });
+  }
+}
+
+async function verifyRuntime(manifest, report = true) {
+  const tracked = await inspectArtifacts(extensionWorkerDir, []);
+  assertInterface(tracked.interface, manifest.interface);
+  for (const artifactName of artifactNames) {
+    const expectedHash = manifest.artifacts[artifactName];
+    const trackedHash = tracked.hashes[artifactName];
+    if (trackedHash !== expectedHash) {
+      fail(
+        `tracked ${artifactName} does not match artifacts.json (expected ${expectedHash}, found ${trackedHash})`,
+      );
+    }
+  }
+  if (report) {
+    console.log(
+      "[wasm-simd] committed runtime behavior, hashes, and public interface verified",
+    );
   }
 }
 
@@ -334,6 +364,7 @@ const command = process.argv[2];
 const manifest = await loadManifest();
 
 if (command === "sync" || command === "verify") {
+  assertCanonicalWasmBuildPlatform(manifest);
   await assertToolchain(manifest);
 }
 
@@ -343,6 +374,8 @@ if (command === "sync") {
   await verify(manifest);
 } else if (command === "copy") {
   await copy(manifest);
+} else if (command === "verify-runtime") {
+  await verifyRuntime(manifest);
 } else {
-  fail("usage: wasm-artifacts.mjs <sync|verify|copy>");
+  fail("usage: wasm-artifacts.mjs <sync|verify|verify-runtime|copy>");
 }

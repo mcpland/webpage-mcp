@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   addDocument: vi.fn(),
+  addTabPage: vi.fn(),
   chunkText: vi.fn(),
   clearAllVectorData: vi.fn(),
   clearVectorDatabase: vi.fn(),
@@ -134,6 +135,7 @@ describe("ContentIndexer tab/page lifecycle", () => {
   const pagesByTab = new Map<number, TestPage>();
   const vectorDatabase = {
     addDocument: mocks.addDocument,
+    addTabPage: mocks.addTabPage,
     clear: mocks.clearVectorDatabase,
     compactForPendingAdd: mocks.compactVectorIndex,
     commitTabPage: mocks.commitTabPage,
@@ -158,6 +160,23 @@ describe("ContentIndexer tab/page lifecycle", () => {
     mocks.engineConfigs.length = 0;
 
     mocks.addDocument.mockResolvedValue(1);
+    mocks.addTabPage.mockImplementation(
+      async (
+        tabId: number,
+        url: string,
+        title: string,
+        inputs: Array<{ chunk: unknown; embedding: Float32Array }>,
+      ) => {
+        const labels: number[] = [];
+        for (const { chunk, embedding } of inputs) {
+          labels.push(
+            await mocks.addDocument(tabId, url, title, chunk, embedding),
+          );
+        }
+        await mocks.commitTabPage(tabId, url, title);
+        return labels;
+      },
+    );
     mocks.chunkText.mockReturnValue([
       { text: "page content", source: "content", index: 0, wordCount: 2 },
     ]);
@@ -216,7 +235,7 @@ describe("ContentIndexer tab/page lifecycle", () => {
     chrome.tabs.sendMessage = vi.fn().mockResolvedValue({
       success: true,
       textContent: "page content",
-      title: "Extracted title",
+      article: { title: "Extracted title" },
     });
     chrome.scripting = {
       ...chrome.scripting,
@@ -942,6 +961,51 @@ describe("ContentIndexer tab/page lifecycle", () => {
     expect(mocks.addDocument).not.toHaveBeenCalled();
   });
 
+  it("rejects oversized extracted text before handing it to the chunker", async () => {
+    pagesByTab.set(32, {
+      url: "https://example.test/oversized-content",
+      title: "Oversized content",
+    });
+    vi.mocked(chrome.tabs.sendMessage).mockResolvedValueOnce({
+      success: true,
+      textContent: "😀".repeat(25_601),
+      article: { title: "Extracted title" },
+    });
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const indexer = await createIndexer();
+
+    await indexer.indexTabContent(32);
+
+    expect(mocks.chunkText).not.toHaveBeenCalled();
+    expect(mocks.getEmbedding).not.toHaveBeenCalled();
+    expect(mocks.addDocument).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      "ContentIndexer: Failed to extract bounded content from tab 32",
+    );
+  });
+
+  it("passes the nested Readability article title to the chunker", async () => {
+    pagesByTab.set(33, {
+      url: "https://example.test/readability-title",
+      title: "Browser tab title",
+    });
+    vi.mocked(chrome.tabs.sendMessage).mockResolvedValueOnce({
+      success: true,
+      textContent: "Readable article body",
+      article: { title: "Readability article title" },
+    });
+    const indexer = await createIndexer();
+
+    await indexer.indexTabContent(33);
+
+    expect(mocks.chunkText).toHaveBeenCalledWith(
+      "Readable article body",
+      "Readability article title",
+    );
+  });
+
   it("indexes identical URL/title pages independently in different tabs", async () => {
     pagesByTab.set(1, { url: "https://example.test/page", title: "Same page" });
     pagesByTab.set(2, { url: "https://example.test/page", title: "Same page" });
@@ -990,6 +1054,22 @@ describe("ContentIndexer tab/page lifecycle", () => {
 
     await expect(indexer.indexTabContent(4)).resolves.toBeUndefined();
     expect(mocks.addDocument).toHaveBeenCalledTimes(2);
+    expect(mocks.addTabPage).toHaveBeenCalledOnce();
+    expect(mocks.addTabPage).toHaveBeenCalledWith(
+      4,
+      "https://example.test/embedding-retry",
+      "Embedding retry",
+      [
+        expect.objectContaining({
+          chunk: expect.objectContaining({ index: 0 }),
+          embedding: expect.any(Float32Array),
+        }),
+        expect.objectContaining({
+          chunk: expect.objectContaining({ index: 1 }),
+          embedding: expect.any(Float32Array),
+        }),
+      ],
+    );
     expect(indexer.getStats().indexedPages).toBe(1);
   });
 

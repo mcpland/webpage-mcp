@@ -4,8 +4,36 @@
  * Implements singleton pattern to avoid duplicate WASM module initialization
  */
 
-import { IDBFS_STORE_NAME, loadHnswlib } from "hnswlib-wasm-static";
 import type { TextChunk } from "./text-chunker";
+import {
+  MAX_HNSW_LABEL,
+  VECTOR_MAPPING_SCHEMA_VERSION,
+  isNonNegativeSafeInteger,
+  parsePersistedVectorMappings,
+  type PersistedTabPageCompletion,
+  type PersistedVectorMappings,
+  type PersistedVectorMappingsLookup,
+} from "./vector-mapping-codec";
+import {
+  DB_NAME,
+  HNSW_DB_NAME,
+  HNSW_INDEX_FILES,
+  IDBFS_STORE_NAME,
+  VECTOR_STORAGE_BACKUP_KEYS,
+  HnswIndexPersistenceUncertainError,
+  IndexedDBHelper,
+  cleanupError,
+  clearIndexedDatabaseStore,
+  deleteIndexedDatabase,
+  enqueueHnswFileSystemOperation,
+  errorMessage,
+  globalHnswlib,
+  initializeGlobalHnswlib,
+  persistHnswIndex,
+  syncGlobalHnswFileSystem,
+  syncGlobalHnswFileSystemNow,
+  waitForGlobalHnswFileSystemIdle,
+} from "./vector-storage";
 
 export interface VectorDocument {
   id: string;
@@ -23,6 +51,11 @@ export interface SearchResult {
   distance: number;
 }
 
+export interface VectorPageDocumentInput {
+  chunk: TextChunk;
+  embedding: Float32Array;
+}
+
 export interface VectorDatabaseConfig {
   dimension: number;
   maxElements: number;
@@ -37,14 +70,6 @@ export interface VectorDatabaseConfig {
 export interface VectorDatabaseClearOptions {
   /** Persist an empty HNSW file. Privacy cleanup clears FILE_DATA instead. */
   persistIndex?: boolean;
-}
-
-interface PersistedTabPageCompletion {
-  pageKey: string;
-  url: string;
-  title: string;
-  labels: number[];
-  expectedCount: number;
 }
 
 export interface CompletedTabPageIdentity {
@@ -136,72 +161,6 @@ interface VectorCompactionPlan {
   retainedCompletedPages: CompletedTabPageIdentity[];
 }
 
-interface PersistedVectorMappings {
-  schemaVersion: number;
-  revision: number;
-  updatedAt: number;
-  dimension: number;
-  indexFileName: string;
-  documents: Array<[number, VectorDocument]>;
-  tabDocuments: Array<[number, number[]]>;
-  completedTabPages: Array<[number, PersistedTabPageCompletion]>;
-  nextLabel: number;
-}
-
-type PersistedVectorMappingsLookup =
-  | { status: "absent" }
-  | { status: "invalid"; reason: string }
-  | { status: "found"; value: PersistedVectorMappings };
-
-let globalHnswlib: any = null;
-let globalHnswlibInitPromise: Promise<any> | null = null;
-let globalHnswlibInitialized = false;
-
-let hnswFileSystemQueue: Promise<void> = Promise.resolve();
-
-const DB_NAME = "VectorDatabaseStorage";
-const DB_VERSION = 1;
-const STORE_NAME = "documentMappings";
-const HNSW_DB_NAME = "/hnswlib-index";
-const VECTOR_MAPPING_SCHEMA_VERSION = 2;
-const MAX_HNSW_LABEL = 0xffffffff;
-const HNSW_FILESYSTEM_WAIT_TIMEOUT_MS = 30_000;
-const HNSW_FILESYSTEM_POLL_INTERVAL_MS = 25;
-const HNSW_INDEX_FILES = [
-  "tab_content_index.dat",
-  "content_index.dat",
-  "vector_index.dat",
-];
-const VECTOR_STORAGE_BACKUP_KEYS = HNSW_INDEX_FILES.map(
-  (fileName) => `hnswlib_document_mappings_${fileName}`,
-);
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function cleanupError(step: string, error: unknown): Error {
-  return new Error(`${step}: ${errorMessage(error)}`, { cause: error });
-}
-
-class HnswFileSystemTimeoutError extends Error {
-  constructor(operation: string) {
-    super(
-      `Timed out after ${HNSW_FILESYSTEM_WAIT_TIMEOUT_MS}ms waiting for ${operation}`,
-    );
-    this.name = "HnswFileSystemTimeoutError";
-  }
-}
-
-class HnswIndexPersistenceUncertainError extends Error {
-  constructor(error: unknown) {
-    super(`HNSW index persistence outcome is unknown: ${errorMessage(error)}`, {
-      cause: error,
-    });
-    this.name = "HnswIndexPersistenceUncertainError";
-  }
-}
-
 class VectorCompactionInsufficientCapacityError extends Error {
   constructor(protectedCount: number, targetCount: number) {
     super(
@@ -209,14 +168,6 @@ class VectorCompactionInsufficientCapacityError extends Error {
     );
     this.name = "VectorCompactionInsufficientCapacityError";
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNonNegativeSafeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 function cloneVectorDocument(document: VectorDocument): VectorDocument {
@@ -247,863 +198,6 @@ function assertValidRetentionDays(value: unknown): number {
     );
   }
   return value;
-}
-
-function parsePersistedEmbedding(
-  value: unknown,
-  dimension: number,
-): Float32Array | null {
-  let values: number[];
-  if (value instanceof Float32Array) {
-    values = Array.from(value);
-  } else if (Array.isArray(value)) {
-    values = value;
-  } else if (isRecord(value)) {
-    const keys = Object.keys(value);
-    if (
-      keys.length !== dimension ||
-      keys.some((key, index) => key !== String(index))
-    ) {
-      return null;
-    }
-    values = keys.map((key) => value[key] as number);
-  } else {
-    return null;
-  }
-
-  if (
-    values.length !== dimension ||
-    values.some((entry) => typeof entry !== "number" || !Number.isFinite(entry))
-  ) {
-    return null;
-  }
-  return new Float32Array(values);
-}
-
-function parsePersistedVectorMappings(
-  value: unknown,
-  config: VectorDatabaseConfig,
-): PersistedVectorMappingsLookup {
-  if (!isRecord(value)) {
-    return { status: "invalid", reason: "mapping payload is not an object" };
-  }
-  if (value.schemaVersion !== VECTOR_MAPPING_SCHEMA_VERSION) {
-    return {
-      status: "invalid",
-      reason: "mapping schema version is missing or unsupported",
-    };
-  }
-  if (
-    !isNonNegativeSafeInteger(value.revision) ||
-    value.revision < 1 ||
-    !isNonNegativeSafeInteger(value.updatedAt)
-  ) {
-    return {
-      status: "invalid",
-      reason: "mapping revision metadata is invalid",
-    };
-  }
-  if (value.dimension !== config.dimension) {
-    return {
-      status: "invalid",
-      reason: `mapping dimension ${String(value.dimension)} does not match ${config.dimension}`,
-    };
-  }
-  if (value.indexFileName !== config.indexFileName) {
-    return {
-      status: "invalid",
-      reason: "mapping index filename does not match the configured index",
-    };
-  }
-  if (
-    !Array.isArray(value.documents) ||
-    value.documents.length > config.maxElements ||
-    !Array.isArray(value.tabDocuments) ||
-    value.tabDocuments.length > value.documents.length ||
-    !isNonNegativeSafeInteger(value.nextLabel) ||
-    value.nextLabel > MAX_HNSW_LABEL
-  ) {
-    return {
-      status: "invalid",
-      reason: "mapping collection metadata is invalid",
-    };
-  }
-
-  const documents: Array<[number, VectorDocument]> = [];
-  const documentsByLabel = new Map<number, VectorDocument>();
-  for (const entry of value.documents) {
-    if (!Array.isArray(entry) || entry.length !== 2) {
-      return { status: "invalid", reason: "document mapping entry is invalid" };
-    }
-    const [label, rawDocument] = entry;
-    if (
-      !isNonNegativeSafeInteger(label) ||
-      label > MAX_HNSW_LABEL ||
-      documentsByLabel.has(label) ||
-      !isRecord(rawDocument) ||
-      typeof rawDocument.id !== "string" ||
-      !isNonNegativeSafeInteger(rawDocument.tabId) ||
-      typeof rawDocument.url !== "string" ||
-      typeof rawDocument.title !== "string" ||
-      !isRecord(rawDocument.chunk) ||
-      typeof rawDocument.chunk.text !== "string" ||
-      typeof rawDocument.chunk.source !== "string" ||
-      !isNonNegativeSafeInteger(rawDocument.chunk.index) ||
-      !isNonNegativeSafeInteger(rawDocument.chunk.wordCount) ||
-      typeof rawDocument.timestamp !== "number" ||
-      !Number.isFinite(rawDocument.timestamp) ||
-      rawDocument.timestamp < 0
-    ) {
-      return { status: "invalid", reason: "document mapping data is invalid" };
-    }
-    const embedding = parsePersistedEmbedding(
-      rawDocument.embedding,
-      config.dimension,
-    );
-    if (!embedding) {
-      return { status: "invalid", reason: "document embedding is invalid" };
-    }
-
-    const document: VectorDocument = {
-      id: rawDocument.id,
-      tabId: rawDocument.tabId,
-      url: rawDocument.url,
-      title: rawDocument.title,
-      chunk: {
-        text: rawDocument.chunk.text,
-        source: rawDocument.chunk.source,
-        index: rawDocument.chunk.index,
-        wordCount: rawDocument.chunk.wordCount,
-      },
-      embedding,
-      timestamp: rawDocument.timestamp,
-    };
-    documentsByLabel.set(label, document);
-    documents.push([label, document]);
-  }
-
-  const tabDocuments: Array<[number, number[]]> = [];
-  const seenTabs = new Set<number>();
-  const labelsInTabs = new Set<number>();
-  for (const entry of value.tabDocuments) {
-    if (!Array.isArray(entry) || entry.length !== 2) {
-      return { status: "invalid", reason: "tab mapping entry is invalid" };
-    }
-    const [tabId, rawLabels] = entry;
-    if (
-      !isNonNegativeSafeInteger(tabId) ||
-      seenTabs.has(tabId) ||
-      !Array.isArray(rawLabels) ||
-      rawLabels.length === 0
-    ) {
-      return { status: "invalid", reason: "tab mapping data is invalid" };
-    }
-    seenTabs.add(tabId);
-    const labels: number[] = [];
-    const labelsForTab = new Set<number>();
-    for (const label of rawLabels) {
-      const document = documentsByLabel.get(label as number);
-      if (
-        !isNonNegativeSafeInteger(label) ||
-        labelsForTab.has(label) ||
-        labelsInTabs.has(label) ||
-        !document ||
-        document.tabId !== tabId
-      ) {
-        return { status: "invalid", reason: "tab labels are inconsistent" };
-      }
-      labelsForTab.add(label);
-      labelsInTabs.add(label);
-      labels.push(label);
-    }
-    tabDocuments.push([tabId, labels]);
-  }
-
-  if (labelsInTabs.size !== documentsByLabel.size) {
-    return {
-      status: "invalid",
-      reason: "not every document label belongs to exactly one tab",
-    };
-  }
-
-  if (
-    !Array.isArray(value.completedTabPages) ||
-    value.completedTabPages.length > tabDocuments.length
-  ) {
-    return {
-      status: "invalid",
-      reason: "completed page metadata is invalid",
-    };
-  }
-
-  const tabLabelsById = new Map(tabDocuments);
-  const completedTabPages: Array<[number, PersistedTabPageCompletion]> = [];
-  const completedTabs = new Set<number>();
-  for (const entry of value.completedTabPages) {
-    if (!Array.isArray(entry) || entry.length !== 2) {
-      return {
-        status: "invalid",
-        reason: "completed page entry is invalid",
-      };
-    }
-    const [tabId, rawCompletion] = entry;
-    const tabLabels = tabLabelsById.get(tabId as number);
-    if (
-      !isNonNegativeSafeInteger(tabId) ||
-      completedTabs.has(tabId) ||
-      !tabLabels ||
-      !isRecord(rawCompletion) ||
-      typeof rawCompletion.pageKey !== "string" ||
-      typeof rawCompletion.url !== "string" ||
-      typeof rawCompletion.title !== "string" ||
-      rawCompletion.pageKey !==
-        `${rawCompletion.url}\u0000${rawCompletion.title}` ||
-      !Array.isArray(rawCompletion.labels) ||
-      rawCompletion.labels.length === 0 ||
-      !isNonNegativeSafeInteger(rawCompletion.expectedCount) ||
-      rawCompletion.expectedCount === 0 ||
-      rawCompletion.expectedCount !== rawCompletion.labels.length ||
-      rawCompletion.labels.length !== tabLabels.length
-    ) {
-      return {
-        status: "invalid",
-        reason: "completed page data is invalid",
-      };
-    }
-
-    const tabLabelSet = new Set(tabLabels);
-    const completionLabels = new Set<number>();
-    for (const label of rawCompletion.labels) {
-      const document = documentsByLabel.get(label as number);
-      if (
-        !isNonNegativeSafeInteger(label) ||
-        completionLabels.has(label) ||
-        !tabLabelSet.has(label) ||
-        !document ||
-        document.tabId !== tabId ||
-        document.url !== rawCompletion.url ||
-        document.title !== rawCompletion.title
-      ) {
-        return {
-          status: "invalid",
-          reason: "completed page labels are inconsistent",
-        };
-      }
-      completionLabels.add(label);
-    }
-    if (
-      completionLabels.size !== tabLabelSet.size ||
-      tabLabels.some((label) => !completionLabels.has(label))
-    ) {
-      return {
-        status: "invalid",
-        reason: "completed page labels do not exactly match the tab",
-      };
-    }
-
-    completedTabs.add(tabId);
-    completedTabPages.push([
-      tabId,
-      {
-        pageKey: rawCompletion.pageKey,
-        url: rawCompletion.url,
-        title: rawCompletion.title,
-        labels: [...completionLabels].sort((left, right) => left - right),
-        expectedCount: rawCompletion.expectedCount,
-      },
-    ]);
-  }
-
-  let maxLabel = -1;
-  for (const label of documentsByLabel.keys()) {
-    maxLabel = Math.max(maxLabel, label);
-  }
-  if (value.nextLabel < maxLabel + 1) {
-    return { status: "invalid", reason: "next vector label is inconsistent" };
-  }
-
-  return {
-    status: "found",
-    value: {
-      schemaVersion: VECTOR_MAPPING_SCHEMA_VERSION,
-      revision: value.revision,
-      updatedAt: value.updatedAt,
-      dimension: config.dimension,
-      indexFileName: config.indexFileName,
-      documents,
-      tabDocuments,
-      completedTabPages,
-      nextLabel: value.nextLabel,
-    },
-  };
-}
-
-function enqueueHnswFileSystemOperation<T>(
-  operation: () => Promise<T>,
-): Promise<T> {
-  const result = hnswFileSystemQueue.then(operation, operation);
-  hnswFileSystemQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
-}
-
-/**
- * Run an IDBFS sync without converting a callback-reported failure into success.
- * `populate=true` reconciles the in-memory mount from IndexedDB; this is
- * required after clearing FILE_DATA so stale in-memory files cannot be
- * written back later.
- */
-async function syncGlobalHnswFileSystemNow(populate: boolean): Promise<void> {
-  if (!globalHnswlib) return;
-
-  const manager = globalHnswlib.EmscriptenFileSystemManager;
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const finish = (error?: unknown) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadline);
-      if (error) reject(cleanupError("Failed to sync HNSW filesystem", error));
-      else resolve();
-    };
-
-    const deadline = setTimeout(
-      () => finish(new HnswFileSystemTimeoutError("syncFS callback")),
-      HNSW_FILESYSTEM_WAIT_TIMEOUT_MS,
-    );
-
-    try {
-      manager.syncFS(populate, () => {
-        if (manager.isSynced() !== true) {
-          finish(new Error("HNSW filesystem reported an unsuccessful sync"));
-          return;
-        }
-        finish();
-      });
-    } catch (error) {
-      finish(error);
-    }
-  });
-}
-
-async function syncGlobalHnswFileSystem(populate: boolean): Promise<void> {
-  await enqueueHnswFileSystemOperation(() =>
-    syncGlobalHnswFileSystemNow(populate),
-  );
-}
-
-/**
- * writeIndex() starts its own IDBFS write and returns immediately in 0.8.5.
- * Poll the manager state instead of starting a second concurrent syncFS call,
- * which can overwrite the library's static callback.
- */
-async function waitForGlobalHnswFileSystemSync(
-  pollIntervalMs = HNSW_FILESYSTEM_POLL_INTERVAL_MS,
-): Promise<void> {
-  if (!globalHnswlib) throw new Error("HNSW module is not initialized");
-
-  const manager = globalHnswlib.EmscriptenFileSystemManager;
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let poll: ReturnType<typeof setTimeout> | undefined;
-
-    const finish = (error?: unknown) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadline);
-      if (poll !== undefined) clearTimeout(poll);
-      if (error) {
-        reject(cleanupError("Failed to wait for HNSW filesystem sync", error));
-      } else {
-        resolve();
-      }
-    };
-
-    const deadline = setTimeout(() => {
-      finish(
-        new HnswFileSystemTimeoutError("writeIndex filesystem synchronization"),
-      );
-    }, HNSW_FILESYSTEM_WAIT_TIMEOUT_MS);
-
-    const check = () => {
-      try {
-        // writeIndex starts its sync before returning. A true state here can
-        // therefore mean either that the operation completed synchronously or
-        // that a very fast false -> true transition happened before our first
-        // observation; requiring an observed false transition would hang.
-        if (manager.isSynced() === true) {
-          finish();
-          return;
-        }
-      } catch (error) {
-        finish(
-          cleanupError("Failed to inspect HNSW filesystem sync state", error),
-        );
-        return;
-      }
-
-      poll = setTimeout(check, pollIntervalMs);
-    };
-    check();
-  });
-}
-
-async function waitForGlobalHnswFileSystemIdle(
-  pollIntervalMs = HNSW_FILESYSTEM_POLL_INTERVAL_MS,
-): Promise<void> {
-  if (!globalHnswlib) throw new Error("HNSW module is not initialized");
-
-  const manager = globalHnswlib.EmscriptenFileSystemManager;
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let poll: ReturnType<typeof setTimeout> | undefined;
-
-    const finish = (error?: unknown) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadline);
-      if (poll !== undefined) clearTimeout(poll);
-      if (error) {
-        reject(cleanupError("Failed to wait for idle HNSW filesystem", error));
-      } else {
-        resolve();
-      }
-    };
-
-    const deadline = setTimeout(() => {
-      finish(new HnswFileSystemTimeoutError("HNSW filesystem to become idle"));
-    }, HNSW_FILESYSTEM_WAIT_TIMEOUT_MS);
-
-    const check = () => {
-      try {
-        if (manager.isSynced() === true) {
-          finish();
-          return;
-        }
-      } catch (error) {
-        finish(
-          cleanupError("Failed to inspect HNSW filesystem sync state", error),
-        );
-        return;
-      }
-      poll = setTimeout(check, pollIntervalMs);
-    };
-    check();
-  });
-}
-
-async function persistHnswIndex(index: any, fileName: string): Promise<void> {
-  await enqueueHnswFileSystemOperation(async () => {
-    // The runtime declaration says Promise<boolean>, but 0.8.5 returns void
-    // after starting its own asynchronous syncFS(false).
-    index.writeIndex(fileName);
-    try {
-      await waitForGlobalHnswFileSystemSync();
-    } catch (error) {
-      // Once writeIndex returned, a wait failure cannot distinguish an old file
-      // from a fully or partially persisted replacement. Callers must never
-      // issue a second non-idempotent index write in the same worker.
-      throw new HnswIndexPersistenceUncertainError(error);
-    }
-  });
-}
-
-/**
- * Delete an IndexedDB database without treating a blocked event as completion.
- */
-export async function deleteIndexedDatabase(
-  databaseName: string,
-): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let request: IDBOpenDBRequest;
-
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      if (error) reject(error);
-      else resolve();
-    };
-
-    try {
-      request = indexedDB.deleteDatabase(databaseName);
-    } catch (error) {
-      finish(
-        cleanupError(`Failed to request deletion of ${databaseName}`, error),
-      );
-      return;
-    }
-
-    request.onsuccess = () => finish();
-    request.onerror = () =>
-      finish(
-        cleanupError(
-          `Failed to delete IndexedDB database ${databaseName}`,
-          request.error ?? "unknown IndexedDB error",
-        ),
-      );
-    request.onblocked = () => {
-      console.warn(
-        `Deletion of IndexedDB database ${databaseName} is blocked; waiting for it`,
-      );
-    };
-  });
-}
-
-export async function clearIndexedDatabaseStore(
-  databaseName: string,
-  storeName: string,
-): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    let database: IDBDatabase | null = null;
-    let settled = false;
-
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      database?.close();
-      if (error) reject(error);
-      else resolve();
-    };
-
-    let openRequest: IDBOpenDBRequest;
-    try {
-      openRequest = indexedDB.open(databaseName);
-    } catch (error) {
-      finish(
-        cleanupError(
-          `Failed to open IndexedDB database ${databaseName}`,
-          error,
-        ),
-      );
-      return;
-    }
-
-    openRequest.onblocked = () => {
-      console.warn(
-        `Opening IndexedDB database ${databaseName} is blocked; waiting for it`,
-      );
-    };
-    openRequest.onerror = () =>
-      finish(
-        cleanupError(
-          `Failed to open IndexedDB database ${databaseName}`,
-          openRequest.error ?? "unknown IndexedDB error",
-        ),
-      );
-    openRequest.onupgradeneeded = () => {
-      const upgradeDatabase = openRequest.result;
-      if (!upgradeDatabase.objectStoreNames.contains(storeName)) {
-        upgradeDatabase.createObjectStore(storeName);
-      }
-    };
-    openRequest.onsuccess = () => {
-      const openedDatabase = openRequest.result;
-      if (settled) {
-        openedDatabase.close();
-        return;
-      }
-      database = openedDatabase;
-      openedDatabase.onversionchange = () => openedDatabase.close();
-
-      let clearTransaction: IDBTransaction;
-      try {
-        clearTransaction = openedDatabase.transaction(storeName, "readwrite");
-        clearTransaction.objectStore(storeName).clear();
-      } catch (error) {
-        finish(
-          cleanupError(
-            `Failed to clear IndexedDB store ${databaseName}/${storeName}`,
-            error,
-          ),
-        );
-        return;
-      }
-
-      clearTransaction.onerror = () =>
-        finish(
-          cleanupError(
-            `Failed to clear IndexedDB store ${databaseName}/${storeName}`,
-            clearTransaction.error ?? "unknown IndexedDB transaction error",
-          ),
-        );
-      clearTransaction.onabort = () =>
-        finish(
-          cleanupError(
-            `Clearing IndexedDB store ${databaseName}/${storeName} was aborted`,
-            clearTransaction.error ?? "unknown IndexedDB transaction error",
-          ),
-        );
-      clearTransaction.oncomplete = () => {
-        let verifyTransaction: IDBTransaction;
-        let countRequest: IDBRequest<number>;
-        try {
-          verifyTransaction = openedDatabase.transaction(storeName, "readonly");
-          countRequest = verifyTransaction.objectStore(storeName).count();
-        } catch (error) {
-          finish(
-            cleanupError(
-              `Failed to verify IndexedDB store ${databaseName}/${storeName}`,
-              error,
-            ),
-          );
-          return;
-        }
-
-        countRequest.onerror = () =>
-          finish(
-            cleanupError(
-              `Failed to verify IndexedDB store ${databaseName}/${storeName}`,
-              countRequest.error ?? "unknown IndexedDB request error",
-            ),
-          );
-        countRequest.onsuccess = () => {
-          if (countRequest.result !== 0) {
-            finish(
-              new Error(
-                `IndexedDB store ${databaseName}/${storeName} still contains ${countRequest.result} records`,
-              ),
-            );
-          }
-        };
-        verifyTransaction.onerror = () =>
-          finish(
-            cleanupError(
-              `Failed to verify IndexedDB store ${databaseName}/${storeName}`,
-              verifyTransaction.error ?? "unknown IndexedDB transaction error",
-            ),
-          );
-        verifyTransaction.onabort = () =>
-          finish(
-            cleanupError(
-              `Verification of IndexedDB store ${databaseName}/${storeName} was aborted`,
-              verifyTransaction.error ?? "unknown IndexedDB transaction error",
-            ),
-          );
-        verifyTransaction.oncomplete = () => {
-          if (countRequest.result === 0) finish();
-        };
-      };
-    };
-  });
-}
-
-/**
- * IndexedDB helper functions
- */
-class IndexedDBHelper {
-  private static dbPromise: Promise<IDBDatabase> | null = null;
-
-  static async getDB(): Promise<IDBDatabase> {
-    if (!this.dbPromise) {
-      this.dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          request.result.onversionchange = () => {
-            request.result.close();
-            this.dbPromise = null;
-          };
-          resolve(request.result);
-        };
-
-        request.onupgradeneeded = (event) => {
-          const db = (event.target as IDBOpenDBRequest).result;
-
-          if (!db.objectStoreNames.contains(STORE_NAME)) {
-            const store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
-            store.createIndex("indexFileName", "indexFileName", {
-              unique: false,
-            });
-          }
-        };
-      }).catch((error) => {
-        this.dbPromise = null;
-        throw error;
-      });
-    }
-    return this.dbPromise;
-  }
-
-  static async closeConnection(): Promise<void> {
-    const pendingDatabase = this.dbPromise;
-    this.dbPromise = null;
-    if (!pendingDatabase) return;
-
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const finish = (error?: unknown) => {
-        if (settled) return;
-        settled = true;
-        if (error) reject(error);
-        else resolve();
-      };
-
-      pendingDatabase.then(
-        (database) => {
-          try {
-            database.close();
-            finish();
-          } catch (error) {
-            finish(error);
-          }
-        },
-        (error) => finish(error),
-      );
-    });
-  }
-
-  static async saveData(indexFileName: string, data: any): Promise<void> {
-    const db = await this.getDB();
-    const transaction = db.transaction([STORE_NAME], "readwrite");
-    const store = transaction.objectStore(STORE_NAME);
-
-    await new Promise<void>((resolve, reject) => {
-      store.put({
-        id: indexFileName,
-        indexFileName,
-        data,
-        timestamp: Date.now(),
-      });
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () =>
-        reject(transaction.error ?? new Error("Vector mapping save failed"));
-      transaction.onabort = () =>
-        reject(
-          transaction.error ?? new Error("Vector mapping save was aborted"),
-        );
-    });
-  }
-
-  static async loadData(indexFileName: string): Promise<any | null> {
-    const db = await this.getDB();
-    const transaction = db.transaction([STORE_NAME], "readonly");
-    const store = transaction.objectStore(STORE_NAME);
-
-    return new Promise<any | null>((resolve, reject) => {
-      const request = store.get(indexFileName);
-
-      request.onsuccess = () => {
-        const result = request.result;
-        resolve(result ? result.data : null);
-      };
-      request.onerror = () => reject(request.error);
-    });
-  }
-
-  static async deleteData(indexFileName: string): Promise<void> {
-    const db = await this.getDB();
-    const transaction = db.transaction([STORE_NAME], "readwrite");
-    const store = transaction.objectStore(STORE_NAME);
-
-    await new Promise<void>((resolve, reject) => {
-      store.delete(indexFileName);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () =>
-        reject(
-          transaction.error ?? new Error("Vector mapping deletion failed"),
-        );
-      transaction.onabort = () =>
-        reject(
-          transaction.error ?? new Error("Vector mapping deletion was aborted"),
-        );
-    });
-  }
-
-  /**
-   * Clear all IndexedDB data (for complete cleanup during model switching)
-   */
-  static async clearAllData(): Promise<void> {
-    try {
-      const db = await this.getDB();
-      const transaction = db.transaction([STORE_NAME], "readwrite");
-      const store = transaction.objectStore(STORE_NAME);
-
-      await new Promise<void>((resolve, reject) => {
-        const request = store.clear();
-        request.onsuccess = () => {
-          console.log("IndexedDBHelper: All data cleared from IndexedDB");
-          resolve();
-        };
-        request.onerror = () => reject(request.error);
-      });
-    } catch (error) {
-      console.error("IndexedDBHelper: Failed to clear all data:", error);
-      throw error;
-    }
-  }
-
-  /**
-   * Get all stored keys (for debugging)
-   */
-  static async getAllKeys(): Promise<string[]> {
-    try {
-      const db = await this.getDB();
-      const transaction = db.transaction([STORE_NAME], "readonly");
-      const store = transaction.objectStore(STORE_NAME);
-
-      return new Promise<string[]>((resolve, reject) => {
-        const request = store.getAllKeys();
-        request.onsuccess = () => resolve(request.result as string[]);
-        request.onerror = () => reject(request.error);
-      });
-    } catch (error) {
-      console.error("IndexedDBHelper: Failed to get all keys:", error);
-      return [];
-    }
-  }
-}
-
-/**
- * Global hnswlib-wasm initialization function
- * Ensures initialization only once across the entire application
- */
-async function initializeGlobalHnswlib(): Promise<any> {
-  if (globalHnswlibInitialized && globalHnswlib) {
-    // A prior write may still be settling even though the WASM module itself is
-    // initialized. Every new database instance joins the serialized filesystem
-    // boundary before reading or replacing an index.
-    await enqueueHnswFileSystemOperation(() =>
-      waitForGlobalHnswFileSystemIdle(),
-    );
-    return globalHnswlib;
-  }
-
-  if (globalHnswlibInitPromise) {
-    return globalHnswlibInitPromise;
-  }
-
-  globalHnswlibInitPromise = (async () => {
-    try {
-      console.log(
-        "VectorDatabase: Initializing global hnswlib-wasm instance...",
-      );
-      globalHnswlib = await loadHnswlib();
-      // loadHnswlib resolves when the filesystem is initialized, while its
-      // initial syncFS(true) may still be in flight. Drain it before issuing
-      // another read/write sync through our serialized queue.
-      await enqueueHnswFileSystemOperation(() =>
-        waitForGlobalHnswFileSystemIdle(),
-      );
-      globalHnswlibInitialized = true;
-      console.log(
-        "VectorDatabase: Global hnswlib-wasm instance initialized successfully",
-      );
-      return globalHnswlib;
-    } catch (error) {
-      console.error(
-        "VectorDatabase: Failed to initialize global hnswlib-wasm:",
-        error,
-      );
-      globalHnswlibInitPromise = null;
-      throw error;
-    }
-  })();
-
-  return globalHnswlibInitPromise;
 }
 
 export class VectorDatabase {
@@ -1620,12 +714,150 @@ export class VectorDatabase {
     );
   }
 
+  /**
+   * Add and publish one complete page with a single index/mapping commit.
+   * Caller-owned chunks and embeddings are snapshotted before initialization
+   * or mutation-queue waits.
+   */
+  public async addTabPage(
+    tabId: number,
+    url: string,
+    title: string,
+    inputs: readonly VectorPageDocumentInput[],
+  ): Promise<number[]> {
+    const snapshots = Array.from(inputs, ({ chunk, embedding }) => ({
+      chunk: { ...chunk },
+      embedding: new Float32Array(embedding),
+    }));
+    if (!this.isInitialized) await this.initialize();
+    return this.enqueueMutation(() =>
+      this.addTabPageInternal(tabId, url, title, snapshots),
+    );
+  }
+
+  private async addTabPageInternal(
+    tabId: number,
+    url: string,
+    title: string,
+    inputs: readonly VectorPageDocumentInput[],
+  ): Promise<number[]> {
+    this.assertSafeMutationState();
+    if (
+      !isNonNegativeSafeInteger(tabId) ||
+      typeof url !== "string" ||
+      typeof title !== "string" ||
+      inputs.length === 0 ||
+      inputs.length > this.config.maxElements
+    ) {
+      throw new Error("A non-empty, valid vector page is required");
+    }
+    if (this.tabDocuments.has(tabId) || this.completedTabPages.has(tabId)) {
+      throw new Error(
+        `Cannot batch-add vector page for non-empty tab ${tabId}`,
+      );
+    }
+
+    for (const { chunk, embedding } of inputs) {
+      if (
+        typeof chunk.text !== "string" ||
+        typeof chunk.source !== "string" ||
+        !isNonNegativeSafeInteger(chunk.index) ||
+        !isNonNegativeSafeInteger(chunk.wordCount) ||
+        embedding.length !== this.config.dimension
+      ) {
+        throw new Error("Vector page contains invalid document data");
+      }
+      for (const value of embedding) {
+        if (!Number.isFinite(value)) {
+          throw new Error("Vector page contains an invalid embedding");
+        }
+      }
+    }
+
+    const physicalCount = this.inspectHnswActiveLabels().usedLabels.size;
+    if (physicalCount + inputs.length > this.config.maxElements) {
+      throw new VectorCompactionRequiredError(
+        physicalCount,
+        this.config.maxElements,
+      );
+    }
+
+    const labels: number[] = [];
+    try {
+      for (const { chunk, embedding } of inputs) {
+        labels.push(
+          await this.addDocumentInternal(tabId, url, title, chunk, embedding, {
+            capacityPreflighted: true,
+            persistChanges: false,
+            verifyInvariant: false,
+          }),
+        );
+      }
+
+      const invariantFailure = this.activeLabelInvariantFailure(
+        this.documents.keys(),
+        this.nextLabel,
+      );
+      if (invariantFailure) {
+        const invariantError = new Error(
+          `Vector page add violated the active-label invariant: ${invariantFailure}`,
+        );
+        await this.replaceUnsafePersistedIndexWithEmpty(invariantError.message);
+        throw invariantError;
+      }
+
+      const completion: PersistedTabPageCompletion = {
+        pageKey: `${url}\u0000${title}`,
+        url,
+        title,
+        labels: [...labels],
+        expectedCount: labels.length,
+      };
+      const candidateCompletions = new Map(this.completedTabPages);
+      candidateCompletions.set(tabId, completion);
+
+      await this.saveIndex();
+      const revision = await this.saveDocumentMappings(candidateCompletions);
+      await this.verifyTabPageCompletionInPersistedMappings(
+        tabId,
+        completion,
+        revision,
+      );
+      this.completedTabPages.set(tabId, completion);
+      return [...labels];
+    } catch (error) {
+      this.completedTabPages.delete(tabId);
+      if (error instanceof HnswIndexPersistenceUncertainError) {
+        const failure = cleanupError(
+          "persist batched vector page index with unknown outcome",
+          error,
+        );
+        this.unsafeMutationState = failure;
+        this.unsafeIndexPersistenceOutcome = true;
+        throw failure;
+      }
+      if (this.unsafeMutationState || this.unsafeIndexPersistenceOutcome) {
+        throw error;
+      }
+      const ownedLabels = labels.filter((label) => this.documents.has(label));
+      if (ownedLabels.length > 0) {
+        await this.rollbackAddedDocuments(ownedLabels, tabId, error);
+      }
+      throw error;
+    }
+  }
+
   private async addDocumentInternal(
     tabId: number,
     url: string,
     title: string,
     chunk: TextChunk,
     embedding: Float32Array,
+    options: {
+      capacityPreflighted?: boolean;
+      persistChanges?: boolean;
+      verifyInvariant?: boolean;
+    } = {},
   ): Promise<number> {
     this.assertSafeMutationState();
     const documentId = this.generateDocumentId(tabId, chunk.index);
@@ -1665,12 +897,14 @@ export class VectorDatabase {
       // HNSW capacity is physical: tombstoned labels still occupy slots until
       // a durable rebuild. Refuse the mutation before reserving a label,
       // crossing addPoint, or writing either persistence backend.
-      const physicalCount = this.inspectHnswActiveLabels().usedLabels.size;
-      if (physicalCount + 1 > this.config.maxElements) {
-        throw new VectorCompactionRequiredError(
-          physicalCount,
-          this.config.maxElements,
-        );
+      if (!options.capacityPreflighted) {
+        const physicalCount = this.inspectHnswActiveLabels().usedLabels.size;
+        if (physicalCount + 1 > this.config.maxElements) {
+          throw new VectorCompactionRequiredError(
+            physicalCount,
+            this.config.maxElements,
+          );
+        }
       }
 
       const cleanEmbedding = new Float32Array(embedding);
@@ -1754,14 +988,18 @@ export class VectorDatabase {
       // the exact final label set.
       this.completedTabPages.delete(tabId);
 
-      // Save index and mappings
-      await this.saveIndex();
-      await this.saveDocumentMappings();
+      if (options.persistChanges !== false) {
+        await this.saveIndex();
+        await this.saveDocumentMappings();
+      }
 
-      const invariantFailure = this.activeLabelInvariantFailure(
-        this.documents.keys(),
-        this.nextLabel,
-      );
+      const invariantFailure =
+        options.verifyInvariant === false
+          ? null
+          : this.activeLabelInvariantFailure(
+              this.documents.keys(),
+              this.nextLabel,
+            );
       if (invariantFailure) {
         // Recovery now owns the whole derived index. Do not run the ordinary
         // single-label rollback against the replacement index in the catch
@@ -1981,6 +1219,77 @@ export class VectorDatabase {
             resetError,
           ],
           `Vector add for label ${label} failed and its unsafe rollback state could not be reset`,
+        );
+        this.unsafeMutationState = failure;
+        throw failure;
+      }
+    }
+  }
+
+  private async rollbackAddedDocuments(
+    labels: readonly number[],
+    tabId: number,
+    originalError: unknown,
+  ): Promise<void> {
+    const rollbackFailures: Error[] = [];
+    for (const label of [...labels].reverse()) {
+      if (!this.documents.has(label)) continue;
+      this.removeLabelFromMappings(label, tabId);
+      try {
+        this.index.markDelete(label);
+      } catch (error) {
+        rollbackFailures.push(
+          cleanupError(`mark batched vector ${label} deleted`, error),
+        );
+      }
+    }
+
+    try {
+      await this.saveIndex();
+    } catch (error) {
+      if (error instanceof HnswIndexPersistenceUncertainError) {
+        this.unsafeIndexPersistenceOutcome = true;
+      }
+      rollbackFailures.push(
+        cleanupError("persist rolled-back vector page index", error),
+      );
+    }
+    try {
+      await this.saveDocumentMappings();
+    } catch (error) {
+      rollbackFailures.push(
+        cleanupError("persist rolled-back vector page mappings", error),
+      );
+    }
+
+    if (rollbackFailures.length > 0) {
+      const failure = new AggregateError(
+        [
+          cleanupError("original vector page add failure", originalError),
+          ...rollbackFailures,
+        ],
+        `Vector page for tab ${tabId} failed and rollback did not complete`,
+      );
+      this.unsafeMutationState = failure;
+      throw failure;
+    }
+
+    const invariantFailure = this.activeLabelInvariantFailure(
+      this.documents.keys(),
+      this.nextLabel,
+    );
+    if (invariantFailure) {
+      try {
+        await this.replaceUnsafePersistedIndexWithEmpty(
+          `vector page rollback left an unsafe active-label state: ${invariantFailure}`,
+        );
+      } catch (resetError) {
+        const failure = new AggregateError(
+          [
+            cleanupError("original vector page add failure", originalError),
+            resetError,
+          ],
+          `Vector page for tab ${tabId} failed and its unsafe rollback state could not be reset`,
         );
         this.unsafeMutationState = failure;
         throw failure;

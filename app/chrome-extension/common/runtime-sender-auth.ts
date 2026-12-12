@@ -18,14 +18,23 @@ function senderHasExtensionOrigin(
   return sender.origin === expected.origin || typeof sender.url === "string";
 }
 
-/** Privileged extension pages only; content scripts always carry sender.tab. */
+export type ExtensionTopFrameSender = chrome.runtime.MessageSender & {
+  id: string;
+  tab: chrome.tabs.Tab & { id: number };
+  frameId: 0;
+};
+
+/**
+ * A document owned by this extension, whether hosted in a tab, popup, side
+ * panel, or offscreen document. A tab is not a content-script discriminator:
+ * extension pages opened with chrome.tabs.create() carry sender.tab too.
+ */
 export function isExtensionPageSender(
   sender: chrome.runtime.MessageSender | undefined,
 ): boolean {
   return Boolean(
     sender &&
     sender.id === chrome.runtime.id &&
-    sender.tab === undefined &&
     senderHasExtensionOrigin(sender),
   );
 }
@@ -55,11 +64,39 @@ export function isExtensionBackgroundSender(
   );
 }
 
+/**
+ * A same-extension sender injected into the top frame of a real tab.
+ *
+ * This deliberately does not inspect sender.url/origin: for content scripts
+ * and user scripts those fields identify the host page, not the extension.
+ * Callers remain responsible for document/session capabilities specific to
+ * their surface.
+ */
+export function isExtensionTopFrameSender(
+  sender: chrome.runtime.MessageSender | undefined,
+): sender is ExtensionTopFrameSender {
+  const tabId = sender?.tab?.id;
+  return Boolean(
+    sender &&
+    sender.id === chrome.runtime.id &&
+    Number.isSafeInteger(tabId) &&
+    (tabId as number) >= 0 &&
+    sender.frameId === 0,
+  );
+}
+
 /** The one extension offscreen document used by the keepalive channel. */
 export function isOffscreenDocumentSender(
   sender: chrome.runtime.MessageSender | undefined,
 ): boolean {
-  if (!isExtensionPageSender(sender) || !sender?.url) return false;
+  if (
+    !sender ||
+    sender.tab !== undefined ||
+    !isExtensionPageSender(sender) ||
+    !sender.url
+  ) {
+    return false;
+  }
   const actual = sender.url.split(/[?#]/, 1)[0];
   return actual === chrome.runtime.getURL("offscreen.html");
 }

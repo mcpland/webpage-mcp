@@ -9,8 +9,9 @@ import {
   VectorCompactionRequiredError,
   getGlobalVectorDatabase,
   resetGlobalVectorDatabase,
-  type VectorCompactionResult,
   type SearchResult,
+  type VectorCompactionResult,
+  type VectorPageDocumentInput,
 } from "./vector-database";
 import {
   SemanticSimilarityEngine,
@@ -36,6 +37,18 @@ import { TOOL_MESSAGE_TYPES } from "@/common/message-types";
 
 const TAB_INVALIDATION_SCHEMA_VERSION = 1;
 const MAX_PENDING_TAB_INVALIDATIONS = 100_000;
+// Must not exceed the bounds enforced by web-fetcher-helper.js before the
+// extension message crosses into the background service worker.
+const MAX_EXTRACTED_TEXT_BYTES = 100 * 1024;
+const MAX_EXTRACTED_TITLE_BYTES = 8 * 1024;
+
+function isBoundedUtf8String(
+  value: unknown,
+  maximumBytes: number,
+): value is string {
+  if (typeof value !== "string" || value.length > maximumBytes) return false;
+  return new TextEncoder().encode(value).byteLength <= maximumBytes;
+}
 
 interface TabInvalidationJournal {
   schemaVersion: typeof TAB_INVALIDATION_SCHEMA_VERSION;
@@ -1398,26 +1411,24 @@ export class ContentIndexer {
         }
 
         try {
+          const pageDocuments: VectorPageDocumentInput[] = [];
           for (const chunk of chunksToIndex) {
             const embedding = await this.semanticEngine.getEmbedding(
               chunk.text,
             );
-            const label = await this.vectorDatabase.addDocument(
-              tabId,
-              tab.url!,
-              tab.title || "",
-              chunk,
-              embedding,
-            );
-            console.log(
-              `ContentIndexer: Indexed chunk ${chunk.index} with label ${label}`,
-            );
+            pageDocuments.push({ chunk, embedding });
           }
-          await this.vectorDatabase.commitTabPage(
+          const labels = await this.vectorDatabase.addTabPage(
             tabId,
             tab.url!,
             tab.title || "",
+            pageDocuments,
           );
+          for (let index = 0; index < labels.length; index += 1) {
+            console.log(
+              `ContentIndexer: Indexed chunk ${chunksToIndex[index]?.index} with label ${labels[index]}`,
+            );
+          }
         } catch (error) {
           this.indexedPageByTab.delete(tabId);
           this.tabsRequiringDurableRemoval.add(tabId);
@@ -1819,15 +1830,20 @@ export class ContentIndexer {
         action: TOOL_MESSAGE_TYPES.WEB_FETCHER_GET_TEXT_CONTENT,
       });
 
-      if (response.success && response.textContent) {
+      const title = response?.article?.title ?? "";
+      if (
+        response?.success === true &&
+        isBoundedUtf8String(response.textContent, MAX_EXTRACTED_TEXT_BYTES) &&
+        response.textContent.length > 0 &&
+        isBoundedUtf8String(title, MAX_EXTRACTED_TITLE_BYTES)
+      ) {
         return {
           textContent: response.textContent,
-          title: response.title || "",
+          title,
         };
       } else {
         console.error(
-          `ContentIndexer: Failed to extract content from tab ${tabId}:`,
-          response.error,
+          `ContentIndexer: Failed to extract bounded content from tab ${tabId}`,
         );
         return null;
       }

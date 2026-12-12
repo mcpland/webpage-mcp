@@ -4,6 +4,7 @@ import {
   isExtensionBackgroundSender,
   isExtensionPageSender,
   isExtensionRuntimeSender,
+  isExtensionTopFrameSender,
   isOffscreenDocumentSender,
 } from "@/common/runtime-sender-auth";
 
@@ -21,7 +22,7 @@ describe("runtime sender authorization", () => {
     chrome.runtime.getURL = originalGetUrl;
   });
 
-  it("accepts extension pages but rejects content scripts and foreign origins", () => {
+  it("accepts extension documents in tabs but rejects content scripts and foreign origins", () => {
     const page: chrome.runtime.MessageSender = {
       id: chrome.runtime.id,
       url: `chrome-extension://${chrome.runtime.id}/sidepanel.html`,
@@ -30,9 +31,14 @@ describe("runtime sender authorization", () => {
     expect(isExtensionPageSender(page)).toBe(true);
     expect(
       isExtensionPageSender({ ...page, tab: { id: 1 } as chrome.tabs.Tab }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      isExtensionPageSender({ ...page, url: "https://example.com/page" }),
+      isExtensionPageSender({
+        ...page,
+        tab: { id: 1 } as chrome.tabs.Tab,
+        url: "https://example.com/page",
+        origin: "https://example.com",
+      }),
     ).toBe(false);
     expect(isExtensionPageSender({ ...page, id: "other-extension" })).toBe(
       false,
@@ -46,6 +52,12 @@ describe("runtime sender authorization", () => {
       origin: `chrome-extension://${chrome.runtime.id}`,
     };
     expect(isOffscreenDocumentSender(sender)).toBe(true);
+    expect(
+      isOffscreenDocumentSender({
+        ...sender,
+        tab: { id: 1 } as chrome.tabs.Tab,
+      }),
+    ).toBe(false);
     expect(
       isOffscreenDocumentSender({
         ...sender,
@@ -80,5 +92,29 @@ describe("runtime sender authorization", () => {
       }),
     ).toBe(false);
     expect(isExtensionBackgroundSender({ id: "other-extension" })).toBe(false);
+  });
+
+  it("accepts only same-extension senders in a real tab's top frame", () => {
+    const sender: chrome.runtime.MessageSender = {
+      id: chrome.runtime.id,
+      tab: { id: 7 } as chrome.tabs.Tab,
+      frameId: 0,
+      url: "https://example.com/page",
+      origin: "https://example.com",
+    };
+    expect(isExtensionTopFrameSender(sender)).toBe(true);
+    expect(
+      isExtensionTopFrameSender({ ...sender, id: "other-extension" }),
+    ).toBe(false);
+    expect(isExtensionTopFrameSender({ ...sender, tab: undefined })).toBe(
+      false,
+    );
+    expect(isExtensionTopFrameSender({ ...sender, frameId: 1 })).toBe(false);
+    expect(
+      isExtensionTopFrameSender({
+        ...sender,
+        tab: { id: Number.NaN } as chrome.tabs.Tab,
+      }),
+    ).toBe(false);
   });
 });

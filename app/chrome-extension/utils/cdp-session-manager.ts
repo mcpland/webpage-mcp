@@ -1,4 +1,4 @@
-type OwnerTag = string;
+type OwnerTag = string | symbol;
 
 interface TabSessionState {
   owners: Map<OwnerTag, number>;
@@ -27,6 +27,7 @@ export class CDPSessionManager {
   private readonly operationTails = new Map<number, Promise<void>>();
   private readonly detachGenerations = new Map<number, number>();
   private readonly pendingLocalDetachEvents = new Map<number, number>();
+  private readonly externalDetachListeners = new Set<(tabId: number, reason: string) => void>();
   private readonly listenerApi?: DebuggerApi;
 
   constructor(private readonly configuredDebuggerApi?: DebuggerApi) {
@@ -38,8 +39,16 @@ export class CDPSessionManager {
     this.listenerApi?.onDetach?.addListener(this.handleDebuggerDetach);
   }
 
+  onExternalDetach(listener: (tabId: number, reason: string) => void): () => void {
+    this.externalDetachListeners.add(listener);
+    return () => {
+      this.externalDetachListeners.delete(listener);
+    };
+  }
+
   dispose(): void {
     this.listenerApi?.onDetach?.removeListener(this.handleDebuggerDetach);
+    this.externalDetachListeners.clear();
     this.sessions.clear();
     this.detachGenerations.clear();
     this.pendingLocalDetachEvents.clear();
@@ -125,6 +134,14 @@ export class CDPSessionManager {
     } else {
       this.detachGenerations.delete(tabId);
     }
+
+    for (const listener of this.externalDetachListeners) {
+      try {
+        listener(tabId, reason);
+      } catch {
+        // Isolate external detach listener failures.
+      }
+    }
   };
 
   private runSerialized<T>(
@@ -147,6 +164,21 @@ export class CDPSessionManager {
       if (!this.sessions.has(tabId)) {
         this.detachGenerations.delete(tabId);
       }
+    });
+  }
+
+  /**
+   * Acquire an owner lease only if this manager already owns an active
+   * attachment for `tabId`. Never initiates a new `chrome.debugger.attach()`.
+   */
+  async attachIfExisting(tabId: number, owner: OwnerTag): Promise<boolean> {
+    return this.runSerialized(tabId, async () => {
+      const current = this.getState(tabId);
+      if (!current?.attachedByUs) {
+        return false;
+      }
+      this.incrementOwner(current, owner);
+      return true;
     });
   }
 
@@ -251,11 +283,12 @@ export class CDPSessionManager {
   async withSession<T>(
     tabId: number,
     owner: OwnerTag,
-    fn: () => Promise<T>,
+    fn: (sameSession: () => boolean) => Promise<T>,
   ): Promise<T> {
     await this.attach(tabId, owner);
+    const session = this.getState(tabId);
     try {
-      return await fn();
+      return await fn(() => !!session && this.getState(tabId) === session);
     } finally {
       await this.detach(tabId, owner);
     }
@@ -271,21 +304,37 @@ export class CDPSessionManager {
     tabId: number,
     method: string,
     params?: object,
+    signal?: AbortSignal,
+    onSubmitted?: () => void,
   ): Promise<T> {
-    const owner = `send:${method}`;
+    signal?.throwIfAborted();
+    const owner = Symbol(`send:${method}`);
+    const send = async (): Promise<T> => {
+      signal?.throwIfAborted();
+      const reply = this.getDebuggerApi().sendCommand({ tabId }, method, params) as Promise<T>;
+      onSubmitted?.();
+      if (!signal) return reply;
+      let onAbort!: () => void;
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      try {
+        return await Promise.race([reply, aborted]);
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    };
+
     await this.attach(tabId, owner);
     let commandState = this.getState(tabId);
     let hasCommandLease = true;
 
     try {
       try {
-        return (await this.getDebuggerApi().sendCommand(
-          { tabId },
-          method,
-          params,
-        )) as T;
+        return await send();
       } catch (error) {
-        if (!isDefinitelyDetachedError(error)) {
+        if (signal?.aborted || !isDefinitelyDetachedError(error)) {
           throw error;
         }
 
@@ -295,11 +344,7 @@ export class CDPSessionManager {
         await this.attach(tabId, owner);
         commandState = this.getState(tabId);
         hasCommandLease = true;
-        return (await this.getDebuggerApi().sendCommand(
-          { tabId },
-          method,
-          params,
-        )) as T;
+        return await send();
       }
     } finally {
       if (hasCommandLease) {

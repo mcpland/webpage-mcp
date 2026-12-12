@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "artifact": "mcp",
   "importer": "app/mcp-server",
-  "scope": "pnpm-production-closure",
+  "scope": "npm-runtime-and-bundled-closure",
   "firstPartyWorkspacePackages": [],
   "components": [
     {
-      "name": "@anthropic-ai/claude-agent-sdk",
-      "version": "0.1.77",
-      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.1.77.tgz",
-      "integrity": "sha512-ZEjWQtkoB2MEY6K16DWMmF+8OhywAynH0m08V265cerbZ8xPD/2Ng2jPzbbO40mPeFSsMDJboShL+a3aObP0Jg==",
-      "declaredLicense": "SEE LICENSE IN README.md",
+      "name": "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.231.tgz",
+      "integrity": "sha512-xT7LBojUmP8uwfZvGLzgKHGhiBlAmVujhUXcy6AIXePgvfZ6dd8TeAdckJz1VZDt/zFDy6t2MwZKCzb7gVRVCA==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
       "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
-      "packageJsonSha256": "f30a7d0d3edaf4915aecca8c5d7cc0cc4d24419e9cfcb8c0ea8192614ef734c2",
+      "packageJsonSha256": "2d1c6de83037eb8163fa15c58ba066287e79fc698ebfc054ba606f91686c48d3",
       "licenseEvidence": [
         {
           "path": "LICENSE.md",
@@ -20,7 +20,199 @@
         },
         {
           "path": "README.md",
-          "sha256": "10cdfc5030f8732efe0cb5ffba042d797740b1c83149fa439a9df59028d9d8e1"
+          "sha256": "ae1f999f925076adcbeee77d5aa1190918c825820bba5bca05d18e9e7ee0557b"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-darwin-x64",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.231.tgz",
+      "integrity": "sha512-3SaelJtW3kKqaI2fjqFVmE9csPCBjMngndUwwWhxzlsP1v6fyglgX39FhpoImcLilaEwEVZjhuwIOerknpnOsg==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "79a52206025c93157a5df4a2641627b29aa9b003307ec2b835e5258dbb1d662e",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "237a2387ef8a84ea455708ceec524421bfe09d64eb19d1007bba3e189bcfc90d"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-linux-arm64-musl",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.231.tgz",
+      "integrity": "sha512-ikM2Ftmu8rqrjzrPLFQOwlQuYpWzacSfovYER2sKr/YODcy+e3UR7SfcGeUWj6aGSex3avf7TIWoR32c2I254A==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "26d70d12db7cf333d94bf885aa8e8e88d46f3d56edfcaeef4b94fd7f7d735033",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "1716c6fa15f1620ceb3b51fe8d29eca291eac1fe5f53375ff9cc107d6f58254b"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-linux-arm64",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.231.tgz",
+      "integrity": "sha512-4/HBqCPwJakmWalyT0/xjMyHz5o7cK52qeESMDIq27Zo46JGgjM/A4Ddzh5wqT9L80Y9gP6ezSU3c/cg7KQWAw==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "9c03d81ba06e98c58ec908607c367ac160fc4c6edf0e8c01507c076fc9c79d9d",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "52ff43c0a87bc38e1108533895cc91d5b9645e35ebc90e8cc3933515cfcb043d"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-linux-x64-musl",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.231.tgz",
+      "integrity": "sha512-IgK4qgxcRNEPIoIzSvaQolcOxBcJI5+UMaa02qf8ngQP4ROxNF4Kuh04c5SGbuY7CTH8bew6R7dbOBImmrOM4Q==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "2a549e2941f45caedf17f4185e3d0a0a50cbeec4c02d273fff346925b13df294",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "7f9d541dcd8c680e4b44d8a7e4159e46ddaa1db94af1760655d2970921a9b086"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-linux-x64",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.231.tgz",
+      "integrity": "sha512-f9AEC6YcyFVwzsyYC3fGItNS3w09et6pgChw3Yf7lch/YNc2NZXA4VQEBP+htzkGJHdnpVr6oEF06i2oFk8xqQ==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "0e41590fd636233ceaf453dcf2bd53ee726ad1fdcb9dba84edec2afc503f6b87",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "310346d4c8006eef72f488dcc348bd2803a83a93111de5211954c8cae1f9d0fe"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-win32-arm64",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.231.tgz",
+      "integrity": "sha512-PT5KQYDbcC6h6x0taD1gyax7EHYh5FYoYgIdmp0wJg1U5oiY9G8RiFuO/Q96uY9ie4JLkWgoVoPzU9hztWJSfw==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "7b8a9ad274fe19e91a8fc71191a23e2452dda458bd31a04006ac148a408ee5b9",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "3f50e71f47925d9d7a5949806444e87da6b79e2f126d811f538bf80810853b54"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk-win32-x64",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.231.tgz",
+      "integrity": "sha512-cN7inf1VipIun3PpDkhhZ6lAF+2wmFzMuC+x5dVy64l1YyuXRHDcugQ4nUODZsdmeOd6VJSBjT+aV+RP3dRBVg==",
+      "declaredLicense": "SEE LICENSE IN LICENSE.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "dd6b6745b02ae3bd6b5709000446211aec225a424f4bfa7edf1316ab4241822d",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "79e897bd155349b82f84e7d8115c07daf1859813830ec8bbd45a61b2b1b22214"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.231.tgz",
+      "patch": null,
+      "review": [
+        "anthropic-non-spdx"
+      ]
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk",
+      "version": "0.3.231",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.231.tgz",
+      "integrity": "sha512-tazYrn34/p9tNpzt2v5lkjQMO4ypnm52tQFFd2rUIFsmDfeaRZZp7laO6WeujFCenxAoDotFPlzr+y6uxwb0Ew==",
+      "declaredLicense": "SEE LICENSE IN README.md",
+      "concludedLicense": "LicenseRef-Anthropic-Legal-Agreements",
+      "packageJsonSha256": "8e4ec0d82bb7e33e1498e3cff3f7d4bf94f46639e3cf43e22d4772f53462cfa6",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "8ce94b9478bb9868f9641f818e06cd722fbe55d4c22e2d2ed11971b20146173a"
+        },
+        {
+          "path": "README.md",
+          "sha256": "a923405f92c474ca40c62d0b5ffb2897aba56f779a7ea36807555b1553d0cdab"
         }
       ],
       "sourceUrl": "https://github.com/anthropics/claude-agent-sdk-typescript",
@@ -30,13 +222,49 @@
       ]
     },
     {
-      "name": "@hono/node-server",
-      "version": "1.19.13",
-      "resolved": "https://registry.npmjs.org/@hono/node-server/-/node-server-1.19.13.tgz",
-      "integrity": "sha512-TsQLe4i2gvoTtrHje625ngThGBySOgSK3Xo2XRYOdqGN1teR8+I7vchQC46uLJi8OF62YTYA3AhSpumtkhsaKQ==",
+      "name": "@anthropic-ai/sdk",
+      "version": "0.116.0",
+      "resolved": "https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.116.0.tgz",
+      "integrity": "sha512-4UEapYQ+epLEMsAuLZDvW8ExVSOtHD8a7zTyLzhw0H9RXJ1eilPgmqhjwgcdg22diwx13spw6fJ4rONZ+bS7Ww==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "2c1710a70e52e9c829e6bd66db6c9dd4ec13b737790ccaf9eb68bf2172ecbbd3",
+      "packageJsonSha256": "14196d5e2de5b984f17217caa8ff58dfd437e7e80788ca7b6fe25fd430b65bd2",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "8bf96984ff8bcfae7e48cae76a529e8a25317ba9e02abf7fd3cc64fdf95657a6"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.116.0.tgz",
+      "patch": null,
+      "review": []
+    },
+    {
+      "name": "@babel/runtime",
+      "version": "7.29.19",
+      "resolved": "https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.19.tgz",
+      "integrity": "sha512-+JezpAGYSxs8/Yd+4fNxF/LkLzqd/YXn6RGpTsU4peX1EhXkUUYJ/A4fgEDh74BRCaznV/1jaN7ovUS+xN/Hbg==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "5dde5af92c0a8590d45fda8f32ed7f4173055f0b5b01e313642f14e8f047ae67",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76"
+        }
+      ],
+      "sourceUrl": "https://github.com/babel/babel",
+      "patch": null,
+      "review": []
+    },
+    {
+      "name": "@hono/node-server",
+      "version": "2.1.11",
+      "resolved": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.11.tgz",
+      "integrity": "sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "c48ce379bffa4bdf3f9eb3c9cfd45b7be14e61370045f8a9f9d83207c8fe275e",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -48,353 +276,13 @@
       "review": []
     },
     {
-      "name": "@img/sharp-darwin-arm64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.33.5.tgz",
-      "integrity": "sha512-UT4p+iz/2H4twwAoLCqfA9UH5pI6DggwKEGuaPy7nCVQ8ZsiY5PIcrRvD1DzuY3qYL07NtIQcWnBSY/heikIFQ==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "afd640dd2e18bb6a4caf21b94cf8fd147203b7214ef55b68f02477d16c2fe862",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "ef448bf7ac130f0c6b51dbfbadc617b046a200d082de8648ab090784c5db0c3d"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-darwin-x64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.33.5.tgz",
-      "integrity": "sha512-fyHac4jIc1ANYGRDxtiqelIbdWkIuQaI84Mv45KvGRRxSAa7o7d1ZKAOBaYbnepLC1WqxfpimdeWfvqqSGwR2Q==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "b2e548b6aeb32c0962912f86d4332b114c736a69c44efd7e6d745170ba389b19",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "1b3dbcb9a61421084e5cadfdf2838a393d5488f53461cbc83cab62b351076c36"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-darwin-arm64",
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.0.4.tgz",
-      "integrity": "sha512-XblONe153h0O2zuFfTAbQYAX2JhYmDHeWikp1LM9Hul9gVPjFY427k6dFEcOL72O01QxQsWi761svJ/ev9xEDg==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "a412f8a2f1c48fa4667ed968f8858ddabc5ae12bcdc3d1f60433510e00f98d97",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "47c37432ea30fcf5767611bca7c054d141f7584479ce8b58b5de6b88f9008d1d"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-darwin-x64",
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.0.4.tgz",
-      "integrity": "sha512-xnGR8YuZYfJGmWPvmlunFaWJsb9T/AO2ykoP3Fz/0X5XV2aoYBPkX6xqCQvUTKKiLddarLaxpzNe+b1hjeWHAQ==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "f86522144b926d5658873e2ba5f86505136e4ab6505a7c2309b9d19bf39ac75f",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "52285e4c80313e1908d0e06242e5a92b41d1c41da4265839fa9504e094aa754a"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-linux-arm64",
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.0.4.tgz",
-      "integrity": "sha512-9B+taZ8DlyyqzZQnoeIvDVR/2F4EbMepXMc/NdVbkzsJbzkUjhXv/70GQJ7tdLA4YJgNP25zukcxpX2/SueNrA==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "15661e82252d5947b48b5754dd3326e3437b58d2a15bef7549d04cc341e46239",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "de09df342530281cba5657f97d8cbf1b356a8e83c09407595b7843ff8aab014f"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-linux-arm",
-      "version": "1.0.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.0.5.tgz",
-      "integrity": "sha512-gvcC4ACAOPRNATg/ov8/MnbxFDJqf/pDePbBnuBDcjsI8PssmjoKMAz4LtLaVi+OnSb5FK/yIOamqDwGmXW32g==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "4dcfeefe13cfb80c4a05f5d2c1a4ab40800e0f8585dffbc5fa7d97037915030d",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "37cb710e8ee2b708014c141a46155504291a48c5b8fa47b8a26a8cad37f02f29"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-linux-x64",
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.0.4.tgz",
-      "integrity": "sha512-MmWmQ3iPFZr0Iev+BAgVMb3ZyC4KeFc3jFxnNbEPas60e1cIfevbtuyf9nDGIzOaW9PdnDciJm+wFFaTlj5xYw==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "58c89066ae642f4d12df742f3fd111cefed6b372861af0de3b8be18f478b7061",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "cabdbb8c9c67431d964dabd29630f07813cd58a0e090f280a88a58887757821d"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-linuxmusl-arm64",
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.0.4.tgz",
-      "integrity": "sha512-9Ti+BbTYDcsbp4wfYib8Ctm1ilkugkA/uscUn6UXK1ldpC1JjiXbLfFZtRlBhjPZ5o1NCLiDbg8fhUPKStHoTA==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "f01a180480687287520792fbc4d9ac5ff0d7d972bfb3fd4908ee294fb426696c",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "65fbbdcf0f5a01f58739c80b21d95918cc7163a3f6829c57dcc0af27e7c3b5e1"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-libvips-linuxmusl-x64",
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.0.4.tgz",
-      "integrity": "sha512-viYN1KX9m+/hGkJtvYYp+CCLgnJXwiQB39damAO7WMdKWlIhmYTfHjwSbQeUK/20vY154mwezd9HflVFM1wVSw==",
-      "declaredLicense": "LGPL-3.0-or-later",
-      "concludedLicense": "LGPL-3.0-or-later",
-      "packageJsonSha256": "5d4dfa8b2847580ae3d49d1a85bef7995d25e8a46d23aad3854e099fa117a917",
-      "licenseEvidence": [
-        {
-          "path": "README.md",
-          "sha256": "f510368e3bbdeea893b6828e2b1fb8d657c1095cc209d05f3191c9b652487512"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp-libvips",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-linux-arm64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.33.5.tgz",
-      "integrity": "sha512-JMVv+AMRyGOHtO1RFBiJy/MBsgz0x4AWrT6QoEVVTyh1E39TrCUpTRI7mx9VksGX4awWASxqCYLCV4wBZHAYxA==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "a1dcd418a26c311146bfb5768cb87c71f19b5850739d8edcdf7f973316895180",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "ccc883ec303dac4dbe86e7e255d86c62263323aec600978761e57353c55cd63e"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-linux-arm",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.33.5.tgz",
-      "integrity": "sha512-JTS1eldqZbJxjvKaAkxhZmBqPRGmxgu+qFKSInv8moZ2AmT5Yib3EQ1c6gp493HvrvV8QgdOXdyaIBrhvFhBMQ==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "eceefd96f7ff3f5ded83d8265d3b3436fa46c1c0725d66d61e567380d1772f71",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "f71dbcc9dc73279a7c47d851153f5be343eabb6d152ee7e2cd3cd1c1d276c3bd"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-linux-x64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.33.5.tgz",
-      "integrity": "sha512-opC+Ok5pRNAzuvq1AG0ar+1owsu842/Ab+4qvU879ippJBHvyY5n2mxF1izXqkPYlGuP/M556uh53jRLJmzTWA==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "b82c290d3b8a9c8606b4d8e7af981404d6d8673b6a0f35f07c3e364d4abf5869",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "8f8f907a15368c3ab82e675dde406263c321e1d14533285f6827da72b2bb7f55"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-linuxmusl-arm64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.33.5.tgz",
-      "integrity": "sha512-XrHMZwGQGvJg2V/oRSUfSAfjfPxO+4DkiRh6p2AFjLQztWUuY/o8Mq0eMQVIY7HJ1CDQUJlxGGZRw1a5bqmd1g==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "95c0a368a578b3358c831bcfa6a54beb812041614a9d5260b31e7e639a86c73c",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "dd8ec01c9950cf6996d1b6baea0036aeb48c2f7f53f8dd52d92dde4d8ce9d074"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-linuxmusl-x64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.33.5.tgz",
-      "integrity": "sha512-WT+d/cgqKkkKySYmqoZ8y3pxx7lx9vVejxW/W4DOFMYVSkErR+w7mf2u8m/y4+xHe7yY9DAXQMWQhpnMuFfScw==",
-      "declaredLicense": "Apache-2.0",
-      "concludedLicense": "Apache-2.0",
-      "packageJsonSha256": "fc1993c3dd06df129197b703813cb64008c52b28019e4aa73e596b2a927917f2",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "711a113a4feee4312861aaa9d0bacb8693a37ff1614861f21302a1e500e63744"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-platform-package"
-      ]
-    },
-    {
-      "name": "@img/sharp-win32-x64",
-      "version": "0.33.5",
-      "resolved": "https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.33.5.tgz",
-      "integrity": "sha512-MpY/o8/8kj+EcnxwvrP4aTJSWw/aZ7JIGR4aBeZkZw5B7/Jn+tY9/VNwtcoGmdT7GfggGIU4kygOMSbYnOrAbg==",
-      "declaredLicense": "Apache-2.0 AND LGPL-3.0-or-later",
-      "concludedLicense": "Apache-2.0 AND LGPL-3.0-or-later",
-      "packageJsonSha256": "778a81af264b8dd8cc2c593016d07d88da00acf6468732c8b4b55abbfb8e682b",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
-        },
-        {
-          "path": "README.md",
-          "sha256": "c416cd0af88256407c36a0613f189ac4257221c7206d0324f7ef5563c66f1125"
-        }
-      ],
-      "sourceUrl": "https://github.com/lovell/sharp",
-      "patch": null,
-      "review": [
-        "sharp-lgpl-platform",
-        "sharp-platform-package"
-      ]
-    },
-    {
       "name": "@modelcontextprotocol/sdk",
-      "version": "1.29.0",
-      "resolved": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.29.0.tgz",
-      "integrity": "sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==",
+      "version": "1.32.2",
+      "resolved": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz",
+      "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "7ab20eba8fee70f316516b5b3fc45837294caee7e4dd36f2a1593210b0f003ac",
+      "packageJsonSha256": "7a8d6f79ee52e2bf7cfe23f2d79f7e3c0ab6a3912a340ec345d6ff014534d59d",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -420,42 +308,6 @@
         }
       ],
       "sourceUrl": "https://github.com/pinojs/redact",
-      "patch": null,
-      "review": []
-    },
-    {
-      "name": "@types/better-sqlite3",
-      "version": "7.6.13",
-      "resolved": "https://registry.npmjs.org/@types/better-sqlite3/-/better-sqlite3-7.6.13.tgz",
-      "integrity": "sha512-NMv9ASNARoKksWtsq/SHakpYAYnhBrQgGD8zkLYk/jaK8jUGn08CfEdTRgYhMypUQAfzSP8W6gNLe0q19/t4VA==",
-      "declaredLicense": "MIT",
-      "concludedLicense": "MIT",
-      "packageJsonSha256": "03d1c9b0af3c616a84c4025d11888e9cf4dbd3db2c3d689ed52509793da4b22e",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
-        }
-      ],
-      "sourceUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped",
-      "patch": null,
-      "review": []
-    },
-    {
-      "name": "@types/node",
-      "version": "22.19.11",
-      "resolved": "https://registry.npmjs.org/@types/node/-/node-22.19.11.tgz",
-      "integrity": "sha512-BH7YwL6rA93ReqeQS1c4bsPpcfOmJasG+Fkr6Y59q83f9M1WcBRHR2vM+P9eOisYRcN3ujQoiZY8uk5W+1WL8w==",
-      "declaredLicense": "MIT",
-      "concludedLicense": "MIT",
-      "packageJsonSha256": "b1ae5900a068d8cd9539a7ccd633d63dd9f46dc5c0b9b31bd356682edfcf4ed7",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
-        }
-      ],
-      "sourceUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped",
       "patch": null,
       "review": []
     },
@@ -503,6 +355,24 @@
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
       "packageJsonSha256": "720f862de3e496df05e074c33df5174db92c47e60726e41ab1338cfefda9754c",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "a05350a88e318e4f5f2c2a1ff1e2e88daa4dd38e6e78b71cccae422bdc762cc3"
+        }
+      ],
+      "sourceUrl": "https://ajv.js.org",
+      "patch": null,
+      "review": []
+    },
+    {
+      "name": "ajv",
+      "version": "8.20.0",
+      "resolved": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz",
+      "integrity": "sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "1f9033ee5a6515e7d76938b7072941862d1ed228a6879cc7fe10cdeb75107989",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -605,19 +475,19 @@
     },
     {
       "name": "body-parser",
-      "version": "2.2.2",
-      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-2.2.2.tgz",
-      "integrity": "sha512-oP5VkATKlNwcgvxi0vM0p/D3n2C3EReYVX+DNYs5TjZFn/oQt2j+4sVJtSMr18pdRr8wjTcBl6LoV+FUwzPmNA==",
+      "version": "2.4.0",
+      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz",
+      "integrity": "sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "d3796a4d3c8e1a7217c443a26daa4699edb78e26fd4e18922f14a7dd4f62cdb7",
+      "packageJsonSha256": "9410a56eb52cfe53ec48f013c872d4d336bb1cad66ea166bf3d97d2807bf542a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "23d466b1b134b415b66fa50c6526b4cf3e7b9258554da88d3abb371721e7ce68"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/body-parser/-/body-parser-2.2.2.tgz",
+      "sourceUrl": "https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz",
       "patch": null,
       "review": []
     },
@@ -767,19 +637,19 @@
     },
     {
       "name": "content-disposition",
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/content-disposition/-/content-disposition-1.0.1.tgz",
-      "integrity": "sha512-oIXISMynqSqm241k6kcQ5UwttDILMK4BiurCfGEREw6+X9jkkpEe5T9FZaApyLGGOnFuyMWZpdolTXMtvEJ08Q==",
+      "version": "2.0.1",
+      "resolved": "https://registry.npmjs.org/content-disposition/-/content-disposition-2.0.1.tgz",
+      "integrity": "sha512-e+H0ZXHSWYrENhQzw1LPuP4oF5MzVKmDU6d3hxlvaPEYLLg62MxtQNPRx4SYSuYJSBUgnQIG4HIN2tEtNv7Dog==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "8161e507189638984b064df19375f7534cff7d9c98da5d933c45729f05c6a4d7",
+      "packageJsonSha256": "03fb6b61a5526d9b4b37bc7924734c3ddd34bf2dc70ae4d2718e501492c0b510",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "bd47ce7b88c7759630d1e2b9fcfa170a0f1fde522be09e13fb1581a79d090400"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/content-disposition/-/content-disposition-1.0.1.tgz",
+      "sourceUrl": "https://registry.npmjs.org/content-disposition/-/content-disposition-2.0.1.tgz",
       "patch": null,
       "review": []
     },
@@ -798,6 +668,24 @@
         }
       ],
       "sourceUrl": "https://registry.npmjs.org/content-type/-/content-type-1.0.5.tgz",
+      "patch": null,
+      "review": []
+    },
+    {
+      "name": "content-type",
+      "version": "2.1.0",
+      "resolved": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz",
+      "integrity": "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "33102772db7c8375395bdcc11e7004c597b4cdbe457d8dd0ae2e56f5a2d28637",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "257aed98914108e91a337912727b6a802eef218248507f74b76faffaff517a38"
+        }
+      ],
+      "sourceUrl": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz",
       "patch": null,
       "review": []
     },
@@ -857,12 +745,12 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
-      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
-      "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+      "version": "7.1.2",
+      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "2e106cd9b4ae4e34ead35218371a0d4e172da72515a4f8f97d69a2e1fe3dee82",
+      "packageJsonSha256": "850ebd56954d0f17e10835c7c733e2a2d49bfa6db5ae53853994ede1cd70e7f5",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1016,19 +904,19 @@
     },
     {
       "name": "encodeurl",
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.0.tgz",
-      "integrity": "sha512-Q0n9HRi4m6JuGIV1eFlmvJB7ZEVxu93IrMyiMsGC0lrMJMWzRgx6WGquyfQgZVb31vhGgXnfmPNNXmxnOkRBrg==",
+      "version": "2.0.3",
+      "resolved": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.3.tgz",
+      "integrity": "sha512-mIteYONiEfc4xWf2F1WXovh1c8npzS00vNeiUPdwFF+QlVJni+gNvpQltLMQhob8rew/bWWc/bGTuUr0EUGt0w==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "5df10798f4b086da95c24180d7519fa4f68e2057a48e2ff6b76b91d6ffed1e9b",
+      "packageJsonSha256": "531cd32b12f405a0628681755fbd06b818d9caee3101d5201da96969882bcd4d",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "7585ea7bba616ccbbe43cb54ecb67956688c3c5641bb84f3099a652a73193afe"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.0.tgz",
+      "sourceUrl": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.3.tgz",
       "patch": null,
       "review": []
     },
@@ -1088,12 +976,12 @@
     },
     {
       "name": "es-object-atoms",
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.1.tgz",
-      "integrity": "sha512-FGgH2h8zKNim9ljj7dankFPcICIK9Cp5bm+c2gQSYePhpaG5+esrLODihIorn+Pe6FGJzWhXQotPv73jTaldXA==",
+      "version": "1.1.2",
+      "resolved": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz",
+      "integrity": "sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "9975f032714dd642d08c9b50129096f5daf878dbede1ca3544cdcdbf45b48eb0",
+      "packageJsonSha256": "e4b7882975d10c68457945c883e1060d0b058af5b1216215c872263f42e12fc9",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1142,19 +1030,19 @@
     },
     {
       "name": "eventsource-parser",
-      "version": "3.0.6",
-      "resolved": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.0.6.tgz",
-      "integrity": "sha512-Vo1ab+QXPzZ4tCa8SwIHJFaSzy4R6SHf7BY79rFBDf0idraZWAkYrDjDj8uWaSm3S2TK+hJ7/t1CEmZ7jXw+pg==",
+      "version": "3.1.1",
+      "resolved": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz",
+      "integrity": "sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "158c728fa5601eabd1c04a0130767f368cdd9a46e450af44a3e91c74ef395274",
+      "packageJsonSha256": "27a8440c43f6bb12ec3d93338d93efcc4130e8be1ec7f33f5b31c05c2147430b",
       "licenseEvidence": [
         {
           "path": "LICENSE",
-          "sha256": "0ed3f0dbbe73375664ee877b4cf571ce3e4b2e22ebf1a9dfb352643cba41df63"
+          "sha256": "835eb611a23301b27115ca1be9f754c876e643ceb7fe63049c6b50609a1cafeb"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.0.6.tgz",
+      "sourceUrl": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz",
       "patch": null,
       "review": []
     },
@@ -1216,16 +1104,16 @@
     },
     {
       "name": "express-rate-limit",
-      "version": "8.2.2",
-      "resolved": "https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-8.2.2.tgz",
-      "integrity": "sha512-Ybv7bqtOgA914MLwaHWVFXMpMYeR1MQu/D+z2MaLYteqBsTIp9sY3AU7mGNLMJv8eLg8uQMpE20I+L2Lv49nSg==",
+      "version": "8.7.6",
+      "resolved": "https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-8.7.6.tgz",
+      "integrity": "sha512-dJhOEVq65pkGdDvM1sw/w8FbZTC+zvbfK53sW/7wXLnIaNw6p9lD9R5jz87T1XAyOKrxU8ICDlibW9VvlZ9p4Q==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "a5d9508a333d8b3af36a4fba7be9539ae7ec09573588571b43a4c422dbd5488c",
+      "packageJsonSha256": "66d3239c9b8bdbc59ed29cf4a607f7a03d870d84d0c7563db9372ebd7b7f4ddd",
       "licenseEvidence": [
         {
-          "path": "license.md",
-          "sha256": "90021adfb24b0a7af5754cebc6085e2560555f74d29a6d44a7f9a32125f8b348"
+          "path": "license",
+          "sha256": "a752c164b45840ef677e68c738aefabfd665ee9f112ada4538761301a97118b0"
         }
       ],
       "sourceUrl": "https://github.com/express-rate-limit/express-rate-limit",
@@ -1234,12 +1122,12 @@
     },
     {
       "name": "express",
-      "version": "5.2.1",
-      "resolved": "https://registry.npmjs.org/express/-/express-5.2.1.tgz",
-      "integrity": "sha512-hIS4idWWai69NezIdRt2xFVofaF4j+6INOpJlVOLDO8zXGpUVEVzIYk12UUi2JzjEzWL3IOAxcTubgz9Po0yXw==",
+      "version": "5.3.0",
+      "resolved": "https://registry.npmjs.org/express/-/express-5.3.0.tgz",
+      "integrity": "sha512-qCqy1xSoaugxOD4IVHb1ZWdkvCF2W3aE2okKouWj8VwJ+ztskSiXoBnCSJqfKT+cVPJhuJqe9YLbY425+Zh00g==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "2980b885bad92f757a2d44674e905cf875867d5685111d8ab8f285635b11367d",
+      "packageJsonSha256": "9645053f08f43135ec21f46ae434e49e10528c9062fde7776b150f38a2335afe",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1270,12 +1158,12 @@
     },
     {
       "name": "fast-uri",
-      "version": "3.1.2",
-      "resolved": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.2.tgz",
-      "integrity": "sha512-rVjf7ArG3LTk+FS6Yw81V1DLuZl1bRbNrev6Tmd/9RaroeeRRJhAt7jg/6YFxbvAQXUCavSoZhPPj6oOx+5KjQ==",
+      "version": "3.1.9",
+      "resolved": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "integrity": "sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==",
       "declaredLicense": "BSD-3-Clause",
       "concludedLicense": "BSD-3-Clause",
-      "packageJsonSha256": "bf5b935d03f7fd78711858e0fd05cff61cbb50169658d8df8964a75400a3e251",
+      "packageJsonSha256": "06728ad83c4df979c6895d089452622441e34afe9b1c24584e2acac8d94a2876",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1485,24 +1373,6 @@
       "review": []
     },
     {
-      "name": "has-flag",
-      "version": "3.0.0",
-      "resolved": "https://registry.npmjs.org/has-flag/-/has-flag-3.0.0.tgz",
-      "integrity": "sha512-sKJf1+ceQBr4SMkvQnBDNDtf4TXpVhVGateu0t918bl30FnbE2m4vNLX+VWe/dpjlb+HugGYzW7uQXH98HPEYw==",
-      "declaredLicense": "MIT",
-      "concludedLicense": "MIT",
-      "packageJsonSha256": "5f786f6d16a53e7171fda89adc83bbd9c07fc17fb9de7ea78431283972593984",
-      "licenseEvidence": [
-        {
-          "path": "license",
-          "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
-        }
-      ],
-      "sourceUrl": "https://registry.npmjs.org/has-flag/-/has-flag-3.0.0.tgz",
-      "patch": null,
-      "review": []
-    },
-    {
       "name": "has-symbols",
       "version": "1.1.0",
       "resolved": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz",
@@ -1522,12 +1392,12 @@
     },
     {
       "name": "hasown",
-      "version": "2.0.2",
-      "resolved": "https://registry.npmjs.org/hasown/-/hasown-2.0.2.tgz",
-      "integrity": "sha512-0hJU9SCPvmMzIBdZFqNPXWa6dqh7WdH0cII9y+CyS8rG3nL48Bclra9HmKhVVUHyPWNH5Y7xDwAB7bfgSjkUMQ==",
+      "version": "2.0.4",
+      "resolved": "https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz",
+      "integrity": "sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "e96d24e4dcec86a4f769f41174b1cc79f70b4ab77b83aac4dfe646242bf76abb",
+      "packageJsonSha256": "40b750c55a8bacf2c5ac316f5299dd44d48acc101c189a00cd59d39376b5eb89",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1540,12 +1410,12 @@
     },
     {
       "name": "hono",
-      "version": "4.12.25",
-      "resolved": "https://registry.npmjs.org/hono/-/hono-4.12.25.tgz",
-      "integrity": "sha512-2NFaIyNVgJmBs/ecmtGzlmluTFs5cHEWGTdu0t1HBwYzoGXOL5nUQBRMXsXWla5i4KkG//QMzVP88m1+I3fdAQ==",
+      "version": "4.13.24",
+      "resolved": "https://registry.npmjs.org/hono/-/hono-4.13.24.tgz",
+      "integrity": "sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "272ab6b5a27aec8f30fac242dfec9b87dcf69015411affcca7e1c193eab11993",
+      "packageJsonSha256": "2bdc60f5692fd309bfd3d50bf77778fa70e505bffb3342ffbd198c77d4da8609",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1594,12 +1464,12 @@
     },
     {
       "name": "iconv-lite",
-      "version": "0.7.2",
-      "resolved": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.2.tgz",
-      "integrity": "sha512-im9DjEDQ55s9fL4EYzOAv0yMqmMBSZp6G0VvFyTMPKWxiSBHUj9NW/qqLmXUwXrrM7AvqSlTCfvqRb0cM8yYqw==",
+      "version": "0.7.3",
+      "resolved": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.3.tgz",
+      "integrity": "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "6b82b2d7c3b90ebb2412fb135bc65ef1466c433eec92115b0336db4d61c11bd2",
+      "packageJsonSha256": "f24ad03476d51470a5b069e65b03ef6383d615897ffe2239edf22584ea0e3d03",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1666,12 +1536,12 @@
     },
     {
       "name": "ip-address",
-      "version": "10.1.1",
-      "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.1.1.tgz",
-      "integrity": "sha512-1FMu8/N15Ck1BL551Jf42NYIoin2unWjLQ2Fze/DXryJRl5twqtwNHlO39qERGbIOcKYWHdgRryhOC+NG4eaLw==",
+      "version": "10.7.7",
+      "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
+      "integrity": "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "c4adfd033f010ba9d49b57c5003b992d1a7e4cda62c66ad2d7ac175444e84f74",
+      "packageJsonSha256": "e71f8ef9dae9c875a4b70ddaccde22904cf40af2292a4d952ac497ce087410ba",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -1774,12 +1644,12 @@
     },
     {
       "name": "jose",
-      "version": "6.1.3",
-      "resolved": "https://registry.npmjs.org/jose/-/jose-6.1.3.tgz",
-      "integrity": "sha512-0TpaTfihd4QMNwrz/ob2Bp7X04yuxJkjRGi4aKmOqwhov54i6u79oCv7T+C7lo70MKH6BesI3vscD1yb/yzKXQ==",
+      "version": "6.3.1",
+      "resolved": "https://registry.npmjs.org/jose/-/jose-6.3.1.tgz",
+      "integrity": "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "77d4d459a5f2f4b740a390697a5b51f00fe5f5dcc96e45b1a6638578b1f2e3f7",
+      "packageJsonSha256": "e964685b9096f885465aa6af16054c968077fd119916285e8e766eb1dd093763",
       "licenseEvidence": [
         {
           "path": "LICENSE.md",
@@ -1787,6 +1657,24 @@
         }
       ],
       "sourceUrl": "https://github.com/panva/jose",
+      "patch": null,
+      "review": []
+    },
+    {
+      "name": "json-schema-to-ts",
+      "version": "3.1.1",
+      "resolved": "https://registry.npmjs.org/json-schema-to-ts/-/json-schema-to-ts-3.1.1.tgz",
+      "integrity": "sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "9439fa620a0f7a930950239ec4445d902c7d29590cddf0985a83bea531b2e81e",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "18a2bfd070b08bd1cc538c90f59989a9523e070e72fe9a9068593c3e82f44fa7"
+        }
+      ],
+      "sourceUrl": "https://github.com/ThomasAribart/json-schema-to-ts",
       "patch": null,
       "review": []
     },
@@ -1846,19 +1734,19 @@
     },
     {
       "name": "media-typer",
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.0.tgz",
-      "integrity": "sha512-aisnrDP4GNe06UcKFnV5bfMNPBUw4jsLGaWwWfnH3v02GnBuXX2MCVn5RbrWo0j3pczUilYblq7fQ7Nw2t5XKw==",
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.1.tgz",
+      "integrity": "sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "9ed2fc3f9af87f2a3fbe07aff67e8cc4972f477bc06c0bf976334b5cc9c505f3",
+      "packageJsonSha256": "532b2af00ae4de1bb2853f233a1ee6d3c19703d18d2c4e173cdc59f7a01e1bba",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "bd47ce7b88c7759630d1e2b9fcfa170a0f1fde522be09e13fb1581a79d090400"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.0.tgz",
+      "sourceUrl": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.1.tgz",
       "patch": null,
       "review": []
     },
@@ -2044,30 +1932,30 @@
     },
     {
       "name": "negotiator",
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/negotiator/-/negotiator-1.0.0.tgz",
-      "integrity": "sha512-8Ofs/AUQh8MaEcrlq5xOX0CQ9ypTF5dl78mjlMNfOK08fzpgTHQRQPBxcPlEtIw0yRpws+Zo/3r+5WRby7u3Gg==",
+      "version": "1.1.0",
+      "resolved": "https://registry.npmjs.org/negotiator/-/negotiator-1.1.0.tgz",
+      "integrity": "sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "a33b5a293825b22957629dafe778ea4164e577499418cd907d937b874f27675a",
+      "packageJsonSha256": "2bc164db19aca1e7af967b7211f7d728940f48ff22d56aa75be587f3bb13ee56",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "553d4d20029a24e315b428a1a54a9e109eaa340f2e958a4f50a92362c2c4070b"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/negotiator/-/negotiator-1.0.0.tgz",
+      "sourceUrl": "https://registry.npmjs.org/negotiator/-/negotiator-1.1.0.tgz",
       "patch": null,
       "review": []
     },
     {
       "name": "node-abi",
-      "version": "3.87.0",
-      "resolved": "https://registry.npmjs.org/node-abi/-/node-abi-3.87.0.tgz",
-      "integrity": "sha512-+CGM1L1CgmtheLcBuleyYOn7NWPVu0s0EJH2C4puxgEZb9h8QpR9G2dBfZJOAUhi7VQxuBPMd0hiISWcTyiYyQ==",
+      "version": "3.104.0",
+      "resolved": "https://registry.npmjs.org/node-abi/-/node-abi-3.104.0.tgz",
+      "integrity": "sha512-J2lVAHTQ8v1J7hl2k1eX70d/Fm+HE1EyUes2dOew59JgBlAW6NB7DABI8kdrgRPehhepJd18p1ivekA8BF7AOg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "87bac57332f1bd4dd305fb3e3dbe34a4f4aabe75842432a1fd018981ce039d3f",
+      "packageJsonSha256": "c1c8c1017a2576a66225686ce14377d52b2136b3fe3dd78c26eb5eef91021842",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2116,12 +2004,12 @@
     },
     {
       "name": "object-inspect",
-      "version": "1.13.4",
-      "resolved": "https://registry.npmjs.org/object-inspect/-/object-inspect-1.13.4.tgz",
-      "integrity": "sha512-W67iLl4J2EXEGTbfeHCffrjDfitvLANg0UlX3wFUUSTx92KXRFegMHUVgSqE+wvhAbi4WqjGg9czysTV2Epbew==",
+      "version": "1.14.0",
+      "resolved": "https://registry.npmjs.org/object-inspect/-/object-inspect-1.14.0.tgz",
+      "integrity": "sha512-IVgHNlp/jwQX271+Xzoq9LZNTWXxZK+cEOrGBOBxXNbn7fapnZ+Ts6TVMgNOuAezwG2wdtnMX97tTPK6VEnuOQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "21c5c63f653705f44a60f5fe93752b231caf6ff07b01805740bd89b71b2d6d8a",
+      "packageJsonSha256": "b3d6a8950168f6c4ddf16aa81224f6b1ecc8e3a7a9316f7455731b11e675d682",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2152,19 +2040,19 @@
     },
     {
       "name": "on-finished",
-      "version": "2.4.1",
-      "resolved": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.1.tgz",
-      "integrity": "sha512-oVlzkg3ENAhCk2zdv7IJwd/QUD4z2RxRwpkcGY8psCVcCYZNq4wYnVWALHM+brtuJjePWiYF/ClmuDr8Ch5+kg==",
+      "version": "2.4.2",
+      "resolved": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.2.tgz",
+      "integrity": "sha512-ATWUv387i+nLD49EiDoOft5scf32Vsdz3ktrQJG9bi7jRFmaXTssvyvj1EmeKVVgvesbqUtvQQvaS2TpTukAZQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "c812eca4b0dee2317cb446124cb27ae8e5b993c8fdd0144886b629ef6ef53fc1",
+      "packageJsonSha256": "72a8f458b98a063fe2205933df3c2aef16fbe4d08a79010a23eeca1e9428b876",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "8089bcc08845ec143e5761f4a101a65b8c792a0dedbfeeb90a15560c0b77f768"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.1.tgz",
+      "sourceUrl": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.2.tgz",
       "patch": null,
       "review": []
     },
@@ -2242,12 +2130,12 @@
     },
     {
       "name": "path-to-regexp",
-      "version": "8.4.0",
-      "resolved": "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-8.4.0.tgz",
-      "integrity": "sha512-PuseHIvAnz3bjrM2rGJtSgo1zjgxapTLZ7x2pjhzWwlp4SJQgK3f3iZIQwkpEnBaKz6seKBADpM4B4ySkuYypg==",
+      "version": "8.4.2",
+      "resolved": "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-8.4.2.tgz",
+      "integrity": "sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "420bceefc5f835f2161ce2b91c128900a944ad1e36d5a2083f9a792c48e0fd3a",
+      "packageJsonSha256": "3c37dce1e0587231f7c9f63e137dd0ed4d6f25552c89b5b5939c6a3d36113634",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2314,12 +2202,12 @@
     },
     {
       "name": "pkce-challenge",
-      "version": "5.0.1",
-      "resolved": "https://registry.npmjs.org/pkce-challenge/-/pkce-challenge-5.0.1.tgz",
-      "integrity": "sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==",
+      "version": "5.0.2",
+      "resolved": "https://registry.npmjs.org/pkce-challenge/-/pkce-challenge-5.0.2.tgz",
+      "integrity": "sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "74fd5b54078ebad49e15421f928d285f63926caae3220356d95a9afc6fa0e417",
+      "packageJsonSha256": "6c068b60b99767e8f5b843fca1043bf2ea00dbb227ad7bb04d6fc6d220aafd7a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2350,16 +2238,16 @@
     },
     {
       "name": "process-warning",
-      "version": "5.0.0",
-      "resolved": "https://registry.npmjs.org/process-warning/-/process-warning-5.0.0.tgz",
-      "integrity": "sha512-a39t9ApHNx2L4+HBnQKqxxHNs1r7KF+Intd8Q/g1bUh6q0WIp9voPXJ/x0j+ZL45KF1pJd9+q2jLIRMfvEshkA==",
+      "version": "5.1.1",
+      "resolved": "https://registry.npmjs.org/process-warning/-/process-warning-5.1.1.tgz",
+      "integrity": "sha512-oCkNVj4OKnKEcocVBcDfiIugN1/cE6rgfT3nCtzeqZPA8+rIxMaQ0xXzIkGP8Gj2qUaP1UR7uhJ1VD8lUCpzCg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "f14f7a85d62d314b0fac4c483fb1d272360e6b00debe52112acd119621c864b6",
+      "packageJsonSha256": "1cfa5a7c795afde7764f89d1d567f042168700c52dbab12bfb3965a554a48f51",
       "licenseEvidence": [
         {
           "path": "LICENSE",
-          "sha256": "d9726abc9eff9496f3ecb5302e70756f310db24a01c7ddd20f541143bf5576ad"
+          "sha256": "8d3c1dd501e056405ab56f4ad87b987070d55d1fe814616584ec2360045f9017"
         }
       ],
       "sourceUrl": "https://github.com/fastify/process-warning",
@@ -2368,30 +2256,30 @@
     },
     {
       "name": "proxy-addr",
-      "version": "2.0.7",
-      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz",
-      "integrity": "sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==",
+      "version": "2.0.8",
+      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz",
+      "integrity": "sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "e490a79f8058cbb7c0e9fd3b9977013102b5cbd8d232259b93bb2ebf85834a51",
+      "packageJsonSha256": "b2e305ca817ae4e8b088e07f38c5df1d7ad77aa3473809e4c37a9a1c83600225",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "a7996721249a136fbcfc1c201bcb5f414f38a701d4a24f28abe65e16cfcce813"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz",
+      "sourceUrl": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz",
       "patch": null,
       "review": []
     },
     {
       "name": "pump",
-      "version": "3.0.3",
-      "resolved": "https://registry.npmjs.org/pump/-/pump-3.0.3.tgz",
-      "integrity": "sha512-todwxLMY7/heScKmntwQG8CXVkWUOdYxIvY2s0VWAAMh/nd8SoYiRaKjlr7+iCs984f2P8zvrfWcDDYVb73NfA==",
+      "version": "3.0.4",
+      "resolved": "https://registry.npmjs.org/pump/-/pump-3.0.4.tgz",
+      "integrity": "sha512-VS7sjc6KR7e1ukRFhQSY5LM2uBWAUPiOPa/A3mkKmiMwSmRFUITt0xuj+/lesgnCv+dPIEYlkzrcyXgquIHMcA==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "adfb35f1acc31a99032086d259599397140da825f34924d31563b92eebdc3e33",
+      "packageJsonSha256": "d369a9c97d4aaca4a637af77b6ead9169146809ff3c27268e62151b613cae016",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2404,12 +2292,12 @@
     },
     {
       "name": "qs",
-      "version": "6.15.2",
-      "resolved": "https://registry.npmjs.org/qs/-/qs-6.15.2.tgz",
-      "integrity": "sha512-Rzq0KEyX/w/tEybncDgdkZrJgVUsUMk3xjh3t5bv3S1HTAtg+uOYt72+ZfwiQwKdysThkTBdL/rTi6HDmX9Ddw==",
+      "version": "6.17.2",
+      "resolved": "https://registry.npmjs.org/qs/-/qs-6.17.2.tgz",
+      "integrity": "sha512-bvpC1/FAyCs9N4zOou5SfKHfyzEnDadNuspMmBKFU7enxU6Mx2DMtDhXavBs2G3SC1SpyDhJkOk5InIIMMEksw==",
       "declaredLicense": "BSD-3-Clause",
       "concludedLicense": "BSD-3-Clause",
-      "packageJsonSha256": "79bf51639d428f4eb6c87cedb7f0d79d5c699e1870cc1dcda31f0c7d3c694611",
+      "packageJsonSha256": "4da377e7e6cc332ec5ee3b18c323d0772cfd453982499f140bfd31a6ea9ccd0e",
       "licenseEvidence": [
         {
           "path": "LICENSE.md",
@@ -2440,19 +2328,19 @@
     },
     {
       "name": "range-parser",
-      "version": "1.2.1",
-      "resolved": "https://registry.npmjs.org/range-parser/-/range-parser-1.2.1.tgz",
-      "integrity": "sha512-Hrgsx+orqoygnmhFbKaHE6c296J+HTAQXoxEF6gNupROmmGJRoyzfG3ccAveqCBrwr/2yxQ5BVd/GTl5agOwSg==",
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/range-parser/-/range-parser-1.3.0.tgz",
+      "integrity": "sha512-hek2mFQpPuI4E1BBKrSto+BU3e3x4xuarsbiwr3+lf7p44juvFMV0XFWQAP3xUyqXA4RrXLIoaSUGbSt056ZMw==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "d0b5f54eaa59001dc86720a9be1fdf653bad83707d70842332fb3e8847f65a89",
+      "packageJsonSha256": "3461c9c15204b32f459c97920bb678e42341e9e9675e4b748907ce4de740f26d",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "f655e6291356ec0de7a8f0e69f294961a2cea86678ec94588be1e6a492e278ab"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/range-parser/-/range-parser-1.2.1.tgz",
+      "sourceUrl": "https://registry.npmjs.org/range-parser/-/range-parser-1.3.0.tgz",
       "patch": null,
       "review": []
     },
@@ -2558,19 +2446,19 @@
     },
     {
       "name": "router",
-      "version": "2.2.0",
-      "resolved": "https://registry.npmjs.org/router/-/router-2.2.0.tgz",
-      "integrity": "sha512-nLTrUKm2UyiL7rlhapu/Zl45FwNgkZGaCpZbIHajDYgwlJCOzLSk+cIPAnsEqV955GjILJnKbdQC1nVPz+gAYQ==",
+      "version": "2.3.0",
+      "resolved": "https://registry.npmjs.org/router/-/router-2.3.0.tgz",
+      "integrity": "sha512-bpowRfGjEPe8t9R6fJIzhwmyCGAXwKvxBUsgJm+bJukwdcWmUXbMo7p22w7aYmQBPQTUMNqMV39YX0kMou3z8w==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "b77062595f89476fab6acbcde5fa8dfac3be7d7b9b0b0b69d48c84ebc13c9a06",
+      "packageJsonSha256": "9ae4391f679387555d0f6b95fec1572d48a847d70b338081720ecc43353ac4ed",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "d0bca4e517157b7a6120c085f5fe43a35b90c095e3bbeb9e67f220c608506a16"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/router/-/router-2.2.0.tgz",
+      "sourceUrl": "https://registry.npmjs.org/router/-/router-2.3.0.tgz",
       "patch": null,
       "review": []
     },
@@ -2630,12 +2518,12 @@
     },
     {
       "name": "semver",
-      "version": "7.8.5",
-      "resolved": "https://registry.npmjs.org/semver/-/semver-7.8.5.tgz",
-      "integrity": "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==",
+      "version": "7.8.6",
+      "resolved": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+      "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
       "declaredLicense": "ISC",
       "concludedLicense": "ISC",
-      "packageJsonSha256": "7c94cb7f2a53c27b20d76386ec144c062894dbcc909cfabd0f728c37874b1776",
+      "packageJsonSha256": "0a3f93689bb0be4e2fcdabc585da62ae24695f1abefc6974d68968c8918af381",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2738,12 +2626,12 @@
     },
     {
       "name": "side-channel-list",
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.0.tgz",
-      "integrity": "sha512-FCLHtRD/gnpCiCHEiJLOwdmFP+wzCmDEkc9y7NsYxeF4u7Btsn1ZuwgwJGxImImHicJArLP4R0yX4c2KCrMrTA==",
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz",
+      "integrity": "sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "48b25a94e64980d573699ad6f5128ac8c521e908884a41a3835e97ef529ed584",
+      "packageJsonSha256": "90f0c08c6c17f4a3fa3dd61873223957b89da4201f01dc0c8b95b0b9e6a2a59a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2792,12 +2680,12 @@
     },
     {
       "name": "side-channel",
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.0.tgz",
-      "integrity": "sha512-ZX99e6tRweoUXqR+VBrslhda51Nh5MTQwou5tnUDgbtyM0dBgmhEDtWGP/xbKn6hqfPRHujUNwz5fy/wbbhnpw==",
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz",
+      "integrity": "sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "b33b18efda612f3149f2e5102b305cb77bc5067eae372fb1c83f74c263b5b18e",
+      "packageJsonSha256": "14da3b013c3762da85cfd8b173290285394dfa41870bc4a1e8243aaa38316f2a",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2899,6 +2787,24 @@
       "review": []
     },
     {
+      "name": "standardwebhooks",
+      "version": "1.4.2",
+      "resolved": "https://registry.npmjs.org/standardwebhooks/-/standardwebhooks-1.4.2.tgz",
+      "integrity": "sha512-o+vfJtMhDfyEYh9d8qdPcr4OWN7uhru7CARM+sGaGtvc4c8+Sc/tCCFIsixuZK+lGFexM1TRXY4rAKUe7QUHbA==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "cfb343581687ce2e1ee4013b42521610b28a30aae990335533c04d96253feb82",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "7fc0e108ffa3c85ff70f06077588445b16a564da88aa4f4905dc3b3636a75536"
+        }
+      ],
+      "sourceUrl": "https://github.com/standard-webhooks/standard-webhooks",
+      "patch": null,
+      "review": []
+    },
+    {
       "name": "statuses",
       "version": "2.0.2",
       "resolved": "https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz",
@@ -2918,12 +2824,12 @@
     },
     {
       "name": "string_decoder",
-      "version": "1.3.0",
-      "resolved": "https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz",
-      "integrity": "sha512-hkRX8U1WjJFd8LsDJ2yQ/wWWxaopEsABU1XfkM8A+j0+85JAGppt16cr1Whg6KIbb4okU6Mql6BOj+uup/wKeA==",
+      "version": "1.4.0",
+      "resolved": "https://registry.npmjs.org/string_decoder/-/string_decoder-1.4.0.tgz",
+      "integrity": "sha512-r8azg21Y67ckRmeG0hHol5CeDXMs4ZFkFT6eXMO39hX7khvJcopBcYTCeWZ0rQXkMoPh8lVdbjmsOMGL8krxRQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "31984c85cd4f3df0aa75075acdec98c25961496897d1f46d04ed4a701f129c54",
+      "packageJsonSha256": "dd2896c026c193cf3cc8f4d1f89e57abc9be9cf214c2868290d70033de771d60",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -2971,31 +2877,13 @@
       "review": []
     },
     {
-      "name": "supports-color",
-      "version": "5.5.0",
-      "resolved": "https://registry.npmjs.org/supports-color/-/supports-color-5.5.0.tgz",
-      "integrity": "sha512-QjVjwdXIt408MIiAqCX4oUKsgU2EqAGzs2Ppkm4aQYbjm+ZEWEcW4SfFNTr4uMNZma0ey4f5lgLrkB0aX0QMow==",
-      "declaredLicense": "MIT",
-      "concludedLicense": "MIT",
-      "packageJsonSha256": "34c434b27dc21bd0de7b5edca42fa0d9ebf72d2ac823c72865a334cb8fcfb9b5",
-      "licenseEvidence": [
-        {
-          "path": "license",
-          "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
-        }
-      ],
-      "sourceUrl": "https://registry.npmjs.org/supports-color/-/supports-color-5.5.0.tgz",
-      "patch": null,
-      "review": []
-    },
-    {
       "name": "tar-fs",
-      "version": "2.1.4",
-      "resolved": "https://registry.npmjs.org/tar-fs/-/tar-fs-2.1.4.tgz",
-      "integrity": "sha512-mDAjwmZdh7LTT6pNleZ05Yt65HC3E+NiQzl672vQG38jIrehtJk/J3mNwIg+vShQPcLF/LV7CMnDW6vjj6sfYQ==",
+      "version": "2.1.6",
+      "resolved": "https://registry.npmjs.org/tar-fs/-/tar-fs-2.1.6.tgz",
+      "integrity": "sha512-vsdruOmnweDIXJXWpfc5aszWMVOj6qFI+dXxNuprh6Kt+WrGJh1MQL/2xYUEzI3EX86o9b2Rop8ziIF5Ol/UoQ==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "ba35bcca6e868b872346f2905b3ff58fed8c99d475f9b3124afbf5de37514443",
+      "packageJsonSha256": "b769be58282ad84903b5fcc8d6d24b4483718cf8d3239e76e7b90630c88e1917",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3026,12 +2914,12 @@
     },
     {
       "name": "thread-stream",
-      "version": "3.1.0",
-      "resolved": "https://registry.npmjs.org/thread-stream/-/thread-stream-3.1.0.tgz",
-      "integrity": "sha512-OqyPZ9u96VohAyMfJykzmivOrY2wfMSf3C5TtFJVgN+Hm6aj+voFhlK+kZEIv2FBh1X6Xp3DlnCOfEQ3B2J86A==",
+      "version": "3.2.0",
+      "resolved": "https://registry.npmjs.org/thread-stream/-/thread-stream-3.2.0.tgz",
+      "integrity": "sha512-zLBvqpwr4Esa0kRjcrzGU6zL25lePWaCLMx0RQFrmteozIfeNdaMLpG5U7PeHzvlFkAWaRKA9/KVW4F60iB+qw==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "1f107a918bf071cd8570d7ecf7fda9104fb372f3402fdd5ebdadb02c8904406e",
+      "packageJsonSha256": "4513467a09ff9438765ac90637f89d5701d105df8ff639a8cba3599c20134d35",
       "licenseEvidence": [
         {
           "path": "LICENSE",
@@ -3061,6 +2949,24 @@
       "review": []
     },
     {
+      "name": "ts-algebra",
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/ts-algebra/-/ts-algebra-2.0.0.tgz",
+      "integrity": "sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==",
+      "declaredLicense": "MIT",
+      "concludedLicense": "MIT",
+      "packageJsonSha256": "6c6f692e1a3ad9943c77b5fa4eb04b0f63cb708353c67dcc5d86b35b2f7e5c30",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "18a2bfd070b08bd1cc538c90f59989a9523e070e72fe9a9068593c3e82f44fa7"
+        }
+      ],
+      "sourceUrl": "https://github.com/ThomasAribart/ts-algebra",
+      "patch": null,
+      "review": []
+    },
+    {
       "name": "tunnel-agent",
       "version": "0.6.0",
       "resolved": "https://registry.npmjs.org/tunnel-agent/-/tunnel-agent-0.6.0.tgz",
@@ -3080,37 +2986,19 @@
     },
     {
       "name": "type-is",
-      "version": "2.0.1",
-      "resolved": "https://registry.npmjs.org/type-is/-/type-is-2.0.1.tgz",
-      "integrity": "sha512-OZs6gsjF4vMp32qrCbiVSkrFmXtG/AZhY3t0iAMrMBiAZyV9oALtXO8hsrHbMXF9x6L3grlFuwW2oAz7cav+Gw==",
+      "version": "2.1.0",
+      "resolved": "https://registry.npmjs.org/type-is/-/type-is-2.1.0.tgz",
+      "integrity": "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "11e817f67b1d56dd60089b997083d5289421ea5e757472fe7c08df38e62086e8",
+      "packageJsonSha256": "87b5f716ec743cdf6d610487698c8558a608b6e0adac522e1a4315b94b081694",
       "licenseEvidence": [
         {
           "path": "LICENSE",
           "sha256": "23d466b1b134b415b66fa50c6526b4cf3e7b9258554da88d3abb371721e7ce68"
         }
       ],
-      "sourceUrl": "https://registry.npmjs.org/type-is/-/type-is-2.0.1.tgz",
-      "patch": null,
-      "review": []
-    },
-    {
-      "name": "undici-types",
-      "version": "6.21.0",
-      "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-6.21.0.tgz",
-      "integrity": "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==",
-      "declaredLicense": "MIT",
-      "concludedLicense": "MIT",
-      "packageJsonSha256": "11f873b423b96a5ad444a099685ca6b9de1379dcd83fd8d368e757ddb53658e4",
-      "licenseEvidence": [
-        {
-          "path": "LICENSE",
-          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
-        }
-      ],
-      "sourceUrl": "https://github.com/nodejs/undici",
+      "sourceUrl": "https://registry.npmjs.org/type-is/-/type-is-2.1.0.tgz",
       "patch": null,
       "review": []
     },
@@ -3241,13 +3129,31 @@
       "review": []
     },
     {
+      "name": "zod-to-json-schema",
+      "version": "3.25.2",
+      "resolved": "https://registry.npmjs.org/zod-to-json-schema/-/zod-to-json-schema-3.25.2.tgz",
+      "integrity": "sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==",
+      "declaredLicense": "ISC",
+      "concludedLicense": "ISC",
+      "packageJsonSha256": "1f78f7c62913083878cd5bb0e9d10b8f5893d5799bbe1295068046707c24de3c",
+      "licenseEvidence": [
+        {
+          "path": "LICENSE",
+          "sha256": "80d3168ad2f70f6f5bb2ab22b23414707abf6f0a392034891481ae36a1a429d4"
+        }
+      ],
+      "sourceUrl": "https://github.com/StefanTerdell/zod-to-json-schema",
+      "patch": null,
+      "review": []
+    },
+    {
       "name": "zod",
-      "version": "3.25.76",
-      "resolved": "https://registry.npmjs.org/zod/-/zod-3.25.76.tgz",
-      "integrity": "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==",
+      "version": "4.6.7",
+      "resolved": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
       "declaredLicense": "MIT",
       "concludedLicense": "MIT",
-      "packageJsonSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e",
+      "packageJsonSha256": "c2d190d9ee4e0bdb60332aaa2130a6a98d65ddb903fe1d29248b15de57832c45",
       "licenseEvidence": [
         {
           "path": "LICENSE",

@@ -1,4 +1,4 @@
-import { Writable } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MCP_INSTANCE_ID, NativeMessageType } from 'webpage-mcp-shared';
 import {
@@ -69,7 +69,144 @@ function decodeFrame(frame: Buffer): Record<string, unknown> {
   return JSON.parse(frame.subarray(4).toString()) as Record<string, unknown>;
 }
 
+function encodeFrameBody(body: Buffer): Buffer {
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(body.byteLength, 0);
+  return Buffer.concat([header, body]);
+}
+
+function encodeFrame(message: unknown): Buffer {
+  return encodeFrameBody(Buffer.from(JSON.stringify(message), 'utf8'));
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe('NativeMessagingHost outbound requests', () => {
+  it('uses the retained-directive budget as the inbound frame limit', async () => {
+    const output = new CollectingWritable();
+    const input = new PassThrough();
+    const host = new NativeMessagingHost(
+      new NativeMessageWriter(output),
+      input,
+      8,
+    );
+    const internal = host as unknown as {
+      setupMessageHandling: () => void;
+      requestProcessShutdown: (exitCode: number) => void;
+    };
+    internal.requestProcessShutdown = vi.fn();
+    internal.setupMessageHandling();
+
+    const oversizedHeader = Buffer.alloc(4);
+    oversizedHeader.writeUInt32LE(9, 0);
+    input.write(oversizedHeader);
+
+    await vi.waitFor(() => expect(output.chunks).toHaveLength(1));
+    expect(decodeFrame(output.chunks[0])).toMatchObject({
+      type: NativeMessageType.ERROR_FROM_NATIVE_HOST,
+      payload: { message: expect.stringContaining('maximum 8') },
+    });
+    expect(internal.requestProcessShutdown).toHaveBeenCalledWith(1);
+
+    await host.shutdown();
+    input.destroy();
+  });
+
+  it('rejects queue pressure without dropping later frames or shutting down', async () => {
+    const output = new CollectingWritable();
+    const input = new PassThrough();
+    const firstFrame = encodeFrame({
+      type: NativeMessageType.START,
+      requestId: 'first-directive',
+      payload: { padding: 'a'.repeat(128) },
+    });
+    const secondFrame = encodeFrame({
+      type: NativeMessageType.START,
+      requestId: 'second-directive',
+    });
+    const responseFrame = encodeFrame({
+      responseToRequestId: 'extension-request',
+      payload: { ok: true },
+    });
+    const firstBodyBytes = firstFrame.byteLength - 4;
+    const host = new NativeMessagingHost(
+      new NativeMessageWriter(output),
+      input,
+      firstBodyBytes,
+    );
+    const gate = deferred();
+    const handled: unknown[] = [];
+    const shutdown = vi.spyOn(host, 'requestProcessShutdown').mockImplementation(() => {});
+    const internal = host as unknown as {
+      setupMessageHandling: () => void;
+      handleMessage: (message: unknown) => Promise<void>;
+    };
+    internal.handleMessage = vi.fn(async (message: any) => {
+      handled.push(message);
+      if (message?.requestId === 'first-directive') await gate.promise;
+    });
+    internal.setupMessageHandling();
+
+    input.write(Buffer.concat([firstFrame, secondFrame, responseFrame]));
+
+    await vi.waitFor(() => expect(handled).toHaveLength(2));
+    await vi.waitFor(() => expect(output.chunks).toHaveLength(1));
+    expect(handled).toEqual([
+      expect.objectContaining({ requestId: 'first-directive' }),
+      expect.objectContaining({ responseToRequestId: 'extension-request' }),
+    ]);
+    expect(decodeFrame(output.chunks[0])).toMatchObject({
+      responseToRequestId: 'second-directive',
+      error: expect.stringContaining('[queue_bytes_exceeded]'),
+    });
+    expect(shutdown).not.toHaveBeenCalled();
+
+    gate.resolve();
+    await host.shutdown();
+    input.destroy();
+  });
+
+  it('reports malformed JSON and continues decoding the same input chunk', async () => {
+    const output = new CollectingWritable();
+    const input = new PassThrough();
+    const host = new NativeMessagingHost(new NativeMessageWriter(output), input);
+    const handled: unknown[] = [];
+    const shutdown = vi.spyOn(host, 'requestProcessShutdown').mockImplementation(() => {});
+    const internal = host as unknown as {
+      setupMessageHandling: () => void;
+      handleMessage: (message: unknown) => Promise<void>;
+    };
+    internal.handleMessage = vi.fn(async (message) => {
+      handled.push(message);
+    });
+    internal.setupMessageHandling();
+
+    input.write(
+      Buffer.concat([
+        encodeFrameBody(Buffer.from('{"requestId":', 'utf8')),
+        encodeFrame({ responseToRequestId: 'still-decoded', payload: true }),
+      ]),
+    );
+
+    await vi.waitFor(() => expect(handled).toHaveLength(1));
+    await vi.waitFor(() => expect(output.chunks).toHaveLength(1));
+    expect(handled[0]).toMatchObject({ responseToRequestId: 'still-decoded' });
+    expect(decodeFrame(output.chunks[0])).toMatchObject({
+      type: NativeMessageType.ERROR_FROM_NATIVE_HOST,
+      payload: { message: expect.stringContaining('[invalid_json]') },
+    });
+    expect(shutdown).not.toHaveBeenCalled();
+
+    await host.shutdown();
+    input.destroy();
+  });
+
   it('rejects oversized native and IPC routing fields before dispatch', async () => {
     const output = new CollectingWritable();
     const host = new NativeMessagingHost(new NativeMessageWriter(output));
@@ -532,5 +669,50 @@ describe('NativeMessagingHost outbound requests', () => {
 
     expect(dispose).toHaveBeenCalledOnce();
     expect(stop).toHaveBeenCalledOnce();
+  });
+});
+
+describe('native host disconnect lifecycle', () => {
+  it('waits for startup before releasing resources without reattaching input', async () => {
+    const input = new PassThrough();
+    const host = new NativeMessagingHost(new NativeMessageWriter(new CollectingWritable()), input);
+    const gate = deferred();
+    const internal = host as unknown as { setupIpcServer: () => Promise<void> };
+    vi.spyOn(internal, 'setupIpcServer').mockImplementation(() => gate.promise);
+    const stop = vi.spyOn(host, 'stopServers').mockResolvedValue(undefined);
+    const startup = host.start();
+    const shutdown = host.shutdown();
+    await Promise.resolve();
+    expect(stop).not.toHaveBeenCalled();
+    gate.resolve();
+    await Promise.all([startup, shutdown]);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(input.listenerCount('readable')).toBe(0);
+    expect(input.listenerCount('close')).toBe(0);
+  });
+
+  it('requests shutdown when an idle output closes', async () => {
+    const output = new CollectingWritable();
+    const host = new NativeMessagingHost(new NativeMessageWriter(output), new PassThrough());
+    const internal = host as unknown as { setupIpcServer: () => Promise<void> };
+    vi.spyOn(internal, 'setupIpcServer').mockResolvedValue(undefined);
+    const shutdown = vi.spyOn(host, 'requestProcessShutdown').mockImplementation(() => {});
+    await host.start();
+    output.emit('close');
+    output.emit('error', new Error('late pipe error'));
+    expect(shutdown).toHaveBeenCalledExactlyOnceWith(1, 'NativeMessagingHost', expect.any(Error));
+    await host.shutdown();
+  });
+
+  it('handles input close without waiting for an end event', async () => {
+    const input = new PassThrough();
+    const host = new NativeMessagingHost(new NativeMessageWriter(new CollectingWritable()), input);
+    const internal = host as unknown as { setupIpcServer: () => Promise<void> };
+    vi.spyOn(internal, 'setupIpcServer').mockResolvedValue(undefined);
+    const shutdown = vi.spyOn(host, 'requestProcessShutdown').mockImplementation(() => {});
+    await host.start();
+    input.destroy();
+    await vi.waitFor(() => expect(shutdown).toHaveBeenCalledWith(0));
+    await host.shutdown();
   });
 });

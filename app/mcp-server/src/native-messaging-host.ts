@@ -1,5 +1,7 @@
+import { createNativeProcessShutdown, reportNativeError } from './native-process-shutdown';
 import { stdin, stdout } from 'process';
 import net from 'node:net';
+import type { Readable } from 'node:stream';
 import { Server } from './server';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -15,9 +17,12 @@ import { TIMEOUTS } from './constant';
 import fileHandler from './file-handler';
 import type { RealtimeEvent } from './agent/types';
 import {
+  assertNativeSocketPathFits,
   ensureNativeSocketParentDir,
   getLegacyNativeSocketPath,
   getNativeSocketPath,
+  hasExplicitNativeSocketConfig,
+  isNativeSocketPathWithinLimit,
 } from './ipc/socket-path';
 import {
   constantTimeTokenEquals,
@@ -40,7 +45,14 @@ import {
   type McpClientCapabilityFallback,
 } from './mcp/register-tools';
 import { NativeMessageFrameDecoder } from './native-message-framing';
-import { NativeDirectiveQueue } from './native-directive-queue';
+import {
+  DEFAULT_NATIVE_DIRECTIVE_MAX_QUEUED_BYTES,
+  NativeDirectiveQueue,
+  NativeDirectiveQueueByteOverflowError,
+  NativeDirectiveQueueClosedError,
+  NativeDirectiveQueueEncodingError,
+  NativeDirectiveQueueOverflowError,
+} from './native-directive-queue';
 import {
   isNativeMessageEncodingError,
   NativeMessageWriter,
@@ -77,6 +89,34 @@ export const NATIVE_MESSAGE_TYPE_MAX_BYTES = 128;
 export const NATIVE_CONTROL_ERROR_MAX_BYTES = 8 * 1024;
 export const IPC_METHOD_MAX_BYTES = 128;
 export const IPC_TOOL_NAME_MAX_BYTES = 256;
+
+class NativeDirectiveJsonError extends Error {
+  public constructor() {
+    super('Native directive contains invalid JSON');
+    this.name = 'NativeDirectiveJsonError';
+  }
+}
+
+function formatNativeDirectiveAdmissionError(error: unknown): string {
+  if (error instanceof NativeDirectiveJsonError) {
+    return `Native directive rejected [invalid_json]: ${error.message}`;
+  }
+  if (error instanceof NativeDirectiveQueueOverflowError) {
+    return `Native directive rejected [queue_full]: ${error.message}`;
+  }
+  if (error instanceof NativeDirectiveQueueByteOverflowError) {
+    return `Native directive rejected [queue_bytes_exceeded]: ${error.message}`;
+  }
+  if (error instanceof NativeDirectiveQueueClosedError) {
+    return `Native directive rejected [queue_closed]: ${error.message}`;
+  }
+  if (error instanceof NativeDirectiveQueueEncodingError) {
+    return `Native directive rejected [queue_encoding_failed]: ${error.message}`;
+  }
+  return `Native directive rejected [internal_error]: ${
+    error instanceof Error ? error.message : String(error)
+  }`;
+}
 
 export function createNativeIpcListenOptions(socketPath: string): net.ListenOptions {
   return {
@@ -210,11 +250,18 @@ export class NativeMessagingHost {
   private ipcSocketIdentity: UnixSocketIdentity | null = null;
   private ipcSocketPath: string | null = null;
   private messageHandlingCleanup: (() => void) | null = null;
-  private processShutdownRequested = false;
+  private outputFailureCleanup: (() => void) | null = null;
+  public readonly requestProcessShutdown = createNativeProcessShutdown(() => this.shutdown());
   private shutdownPromise: Promise<void> | null = null;
+  private startupPromise: Promise<void> | null = null;
   private static readonly AUTH_TOKEN_ENV = 'WEBPAGE_MCP_AUTH_TOKEN';
 
-  public constructor(private readonly messageWriter = new NativeMessageWriter(stdout)) {}
+  public constructor(
+    private readonly messageWriter = new NativeMessageWriter(stdout),
+    private readonly messageInput: Readable = stdin,
+    private readonly nativeDirectiveMaximumQueuedBytes =
+      DEFAULT_NATIVE_DIRECTIVE_MAX_QUEUED_BYTES,
+  ) {}
 
   public setServer(serverInstance: Server): void {
     const instanceId = resolveInstanceId(serverInstance.instanceId);
@@ -228,9 +275,17 @@ export class NativeMessagingHost {
   }
 
   // add message handler to wait for start server
-  public async start(): Promise<void> {
+  public start(): Promise<void> {
+    if (!this.startupPromise) this.startupPromise = this.performStart();
+    return this.startupPromise;
+  }
+
+  private async performStart(): Promise<void> {
+    this.outputFailureCleanup = this.messageWriter.onTerminalError((error) => {
+      this.requestProcessShutdown(1, 'NativeMessagingHost', error);
+    });
     await this.setupIpcServer();
-    this.setupMessageHandling();
+    if (!this.shutdownPromise) this.setupMessageHandling();
   }
 
   public async stopServers(): Promise<void> {
@@ -251,7 +306,9 @@ export class NativeMessagingHost {
   /** Release every native-host resource. Safe to call more than once. */
   public shutdown(): Promise<void> {
     if (!this.shutdownPromise) {
-      this.shutdownPromise = this.performShutdown();
+      this.shutdownPromise = Promise.resolve()
+        .then(() => this.startupPromise?.catch(() => {}))
+        .then(() => this.performShutdown());
     }
     return this.shutdownPromise;
   }
@@ -260,6 +317,7 @@ export class NativeMessagingHost {
     const socketPath = getNativeSocketPath();
 
     if (process.platform !== 'win32') {
+      assertNativeSocketPathFits(socketPath);
       ensureNativeSocketParentDir(socketPath);
       const preparation = await prepareUnixSocketPath(socketPath);
       if (preparation === 'active') {
@@ -268,7 +326,11 @@ export class NativeMessagingHost {
 
       // Best-effort cleanup for legacy tmp socket path from older builds.
       const legacySocketPath = getLegacyNativeSocketPath();
-      if (!process.env.WEBPAGE_MCP_NATIVE_SOCKET?.trim() && legacySocketPath !== socketPath) {
+      if (
+        !hasExplicitNativeSocketConfig() &&
+        legacySocketPath !== socketPath &&
+        isNativeSocketPathWithinLimit(legacySocketPath)
+      ) {
         await prepareUnixSocketPath(legacySocketPath).catch(() => {
           // Never disturb an active listener or unrelated entry at the legacy path.
         });
@@ -700,36 +762,61 @@ export class NativeMessagingHost {
   }
 
   private setupMessageHandling(): void {
-    const decoder = new NativeMessageFrameDecoder();
-    const directiveQueue = new NativeDirectiveQueue<Buffer>(
+    // A frame accepted by the decoder must be admissible as one retained
+    // directive. Sharing the byte budget prevents a 32-64 MiB gap where the
+    // host would allocate and parse input that the queue can never retain.
+    const decoder = new NativeMessageFrameDecoder(
+      this.nativeDirectiveMaximumQueuedBytes,
+    );
+    const directiveQueue = new NativeDirectiveQueue<unknown>(
       NATIVE_MAX_PENDING_DIRECTIVES,
-      (messageBuffer) => this.handleMessage(JSON.parse(messageBuffer.toString('utf8'))),
+      (message) => this.handleMessage(message),
       (error) => {
-        this.sendError(
-          `Failed to handle directive message: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        this.rejectNativeDirective(undefined, error);
       },
+      this.nativeDirectiveMaximumQueuedBytes,
     );
     let framingFailed = false;
 
+    const onFrame = (messageBuffer: Buffer): void => {
+      let message: unknown;
+      try {
+        message = JSON.parse(messageBuffer.toString('utf8'));
+      } catch {
+        this.rejectNativeDirective(undefined, new NativeDirectiveJsonError());
+        return;
+      }
+
+      const responseToRequestId =
+        message && typeof message === 'object'
+          ? (message as Record<string, unknown>).responseToRequestId
+          : undefined;
+      if (responseToRequestId !== undefined) {
+        // Extension responses unblock active directives and must never wait
+        // behind them. Keep failures local to this complete frame.
+        void this.handleMessage(message).catch((error) => {
+          this.rejectNativeDirective(message, error);
+        });
+        return;
+      }
+
+      try {
+        // The parsed object is retained, but account it by its exact wire size
+        // without serializing a potentially multi-megabyte directive twice.
+        directiveQueue.enqueue(message, messageBuffer.byteLength);
+      } catch (error) {
+        this.rejectNativeDirective(message, error);
+      }
+    };
+
     const onReadable = () => {
       let chunk;
-      while ((chunk = stdin.read()) !== null) {
+      while ((chunk = this.messageInput.read()) !== null) {
         try {
-          decoder.write(chunk, (messageBuffer) => {
-            const message = JSON.parse(messageBuffer.toString());
-            if (message?.responseToRequestId) {
-              // Extension responses unblock active directives and must never wait behind them.
-              void this.handleMessage(message);
-            } else {
-              // Retain the original frame rather than a parsed object so the
-              // queue's byte budget exactly matches the memory it owns.
-              directiveQueue.enqueue(messageBuffer);
-            }
-          });
+          decoder.write(chunk, onFrame);
         } catch (error) {
           framingFailed = true;
-          stdin.removeListener('readable', onReadable);
+          this.messageInput.removeListener('readable', onReadable);
           this.sendError(error instanceof Error ? error.message : String(error));
           this.requestProcessShutdown(1);
           break;
@@ -749,16 +836,31 @@ export class NativeMessagingHost {
       }
     };
 
-    stdin.on('readable', onReadable);
-    stdin.on('end', onEnd);
-    stdin.on('error', onError);
+    this.messageInput.on('readable', onReadable);
+    this.messageInput.on('end', onEnd);
+    this.messageInput.on('error', onError);
+    this.messageInput.on('close', onEnd);
     this.messageHandlingCleanup = () => {
       directiveQueue.close();
-      stdin.removeListener('readable', onReadable);
-      stdin.removeListener('end', onEnd);
-      stdin.removeListener('error', onError);
+      this.messageInput.removeListener('readable', onReadable);
+      this.messageInput.removeListener('end', onEnd);
+      this.messageInput.removeListener('error', onError);
+      this.messageInput.removeListener('close', onEnd);
       this.messageHandlingCleanup = null;
     };
+  }
+
+  private rejectNativeDirective(message: unknown, error: unknown): void {
+    const errorMessage = formatNativeDirectiveAdmissionError(error);
+    const requestId =
+      message && typeof message === 'object'
+        ? (message as Record<string, unknown>).requestId
+        : undefined;
+    if (isBoundedNonEmptyString(requestId, NATIVE_CONTROL_IDENTIFIER_MAX_BYTES)) {
+      this.sendRequestResponse(requestId, undefined, errorMessage);
+    } else {
+      this.sendError(errorMessage);
+    }
   }
 
   private getOrCreateServer(instanceId: string): Server {
@@ -835,7 +937,7 @@ export class NativeMessagingHost {
     const normalized = resolveInstanceId(instanceId);
     const server = this.servers.get(normalized);
 
-    if (server?.isRunning) {
+    if (server) {
       await server.stop();
     }
 
@@ -869,8 +971,7 @@ export class NativeMessagingHost {
   }
 
   private reportMessageWriteFailure(error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`[NativeMessagingHost] ${message}\n`);
+    reportNativeError('NativeMessagingHost', error);
   }
 
   private resolveStartDirective(
@@ -1560,22 +1661,11 @@ export class NativeMessagingHost {
     });
   }
 
-  private requestProcessShutdown(exitCode: number): void {
-    if (this.processShutdownRequested) return;
-    this.processShutdownRequested = true;
-    void this.shutdown().then(
-      () => process.exit(exitCode),
-      (error) => {
-        console.error(
-          `[mcp-server] shutdown failed: ${error instanceof Error ? error.stack || error.message : String(error)}`,
-        );
-        process.exit(1);
-      },
-    );
-  }
-
   private async performShutdown(): Promise<void> {
+    this.outputFailureCleanup?.();
+    this.outputFailureCleanup = null;
     this.messageHandlingCleanup?.();
+    this.messageWriter.close();
 
     // Reject all pending requests
     this.pendingRequests.forEach((pending) => {

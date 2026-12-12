@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   fillExecute: vi.fn(),
   keyboardExecute: vi.fn(),
   networkRequestExecute: vi.fn(),
+  dialogExecute: vi.fn(),
+  downloadExecute: vi.fn(),
   flowRunExecute: vi.fn(),
   runCancelExecute: vi.fn(),
   listPublishedExecute: vi.fn(),
@@ -36,6 +38,8 @@ vi.mock('@/entrypoints/background/tools/browser', () => ({
     name: 'chrome_network_request',
     execute: mocks.networkRequestExecute,
   },
+  handleDialogTool: { name: 'chrome_handle_dialog', execute: mocks.dialogExecute },
+  handleDownloadTool: { name: 'chrome_handle_download', execute: mocks.downloadExecute },
 }));
 
 vi.mock('@/entrypoints/background/tools/record-replay', () => ({
@@ -82,7 +86,8 @@ vi.mock('@/entrypoints/background/session-context', () => ({
   patchSessionContext: mocks.patchSessionContext,
 }));
 
-vi.mock('@/entrypoints/background/tab-queue', () => ({
+vi.mock('@/entrypoints/background/tab-queue', async (original) => ({
+  ...await original<typeof import('@/entrypoints/background/tab-queue')>(),
   runInTabQueue: mocks.runInTabQueue,
 }));
 
@@ -250,7 +255,15 @@ describe('handleCallTool navigation routing', () => {
       tabId: 10,
       windowId: 55,
       background: true,
+    }, expect.objectContaining({ deadlineAt: expect.any(Number) }));
+  });
+
+  it('keeps the earlier caller deadline when a workflow declares a longer timeout', async () => {
+    const deadlineAt = Date.now() + 1000;
+    await handleCallTool({
+      name: TOOL_NAMES.RECORD_REPLAY.FLOW_RUN, args: { flowId: 'flow-1', timeoutMs: 60000 }, deadlineAt,
     });
+    expect(mocks.flowRunExecute).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ deadlineAt }));
   });
 
   it('does not apply the MCP background default to non-MCP calls', async () => {
@@ -465,6 +478,167 @@ describe('handleCallTool navigation routing', () => {
     );
   });
 
+  it.each([
+    ['record_replay_flow_run', 'flowRunExecute'],
+    ['chrome_handle_dialog', 'dialogExecute'],
+    ['chrome_handle_download', 'downloadExecute'],
+  ] as const)('runs %s outside the per-operation queue', async (name, executeKey) => {
+    mocks[executeKey].mockResolvedValue({
+      content: [{ type: 'text', text: '{"success":true}' }],
+      isError: false,
+    });
+
+    await handleCallTool({
+      name,
+      args: { tabId: 10, action: 'accept' },
+      meta: { mcpSessionId: 'session-1' },
+    });
+
+    expect(mocks[executeKey]).toHaveBeenCalled();
+    expect(mocks.runInTabQueue).not.toHaveBeenCalled();
+  });
+
+  it('serializes a public flow with other requests while allowing its nested page reads', async () => {
+    const order: string[] = [];
+    let finishNavigation!: () => void;
+    let finishFlow!: () => void;
+    mocks.navigateExecute.mockImplementation(async () => {
+      order.push('navigate');
+      await new Promise<void>((resolve) => { finishNavigation = resolve; });
+      return { content: [] };
+    });
+    mocks.flowRunExecute.mockImplementation(async () => {
+      order.push('flow');
+      await handleCallTool({ name: TOOL_NAMES.BROWSER.READ_PAGE, args: { tabId: 10 } });
+      order.push('read');
+      await new Promise<void>((resolve) => { finishFlow = resolve; });
+      return { content: [] };
+    });
+    mocks.screenshotExecute.mockImplementation(async () => {
+      order.push('screenshot');
+      return { content: [] };
+    });
+    const call = (name: string) => handleCallTool({
+      name, args: { tabId: 10 }, meta: { source: 'mcp' },
+    });
+    const navigation = call(TOOL_NAMES.BROWSER.NAVIGATE);
+    await vi.waitFor(() => expect(order).toEqual(['navigate']));
+    const flow = call(TOOL_NAMES.RECORD_REPLAY.FLOW_RUN);
+    const screenshot = call(TOOL_NAMES.BROWSER.SCREENSHOT);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual(['navigate']);
+    finishNavigation();
+    await vi.waitFor(() => expect(order).toEqual(['navigate', 'flow', 'read']));
+    finishFlow();
+    await Promise.all([navigation, flow, screenshot]);
+    expect(order).toEqual(['navigate', 'flow', 'read', 'screenshot']);
+  });
+
+  it('queues navigation addressed by window with a flow on its active tab', async () => {
+    mocks.tabsQuery.mockResolvedValue([{ id: 10, windowId: 55, active: true }]);
+    let finish!: () => void;
+    mocks.navigateExecute.mockImplementation(async () => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { content: [] };
+    });
+    const navigation = handleCallTool({
+      name: TOOL_NAMES.BROWSER.NAVIGATE, meta: { source: 'mcp' },
+      args: { windowId: 55, openMode: 'current_tab', url: 'https://example.com/slow' },
+    });
+    await vi.waitFor(() => expect(mocks.navigateExecute).toHaveBeenCalled());
+    const flow = handleCallTool({
+      name: TOOL_NAMES.RECORD_REPLAY.FLOW_RUN, meta: { source: 'mcp' }, args: { flowId: 'flow-1', tabId: 10 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.tabsQuery).toHaveBeenCalledWith({ active: true, windowId: 55 });
+    expect(mocks.navigateExecute).toHaveBeenCalledWith(expect.objectContaining({ tabId: 10 }));
+    expect(mocks.flowRunExecute).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([navigation, flow]);
+    expect(mocks.flowRunExecute).toHaveBeenCalledOnce();
+  });
+
+  it('passes the call signal to the per-tab queue', async () => {
+    const controller = new AbortController();
+    mocks.clickExecute.mockResolvedValue({ content: [], isError: false });
+
+    await handleCallTool({
+      name: TOOL_NAMES.BROWSER.CLICK,
+      args: { tabId: 10, selector: '#go' },
+      meta: { mcpSessionId: 'session-1' },
+      signal: controller.signal,
+    });
+
+    expect(mocks.runInTabQueue).toHaveBeenCalledWith(10, expect.any(Function), {
+      signal: controller.signal,
+    });
+  });
+
+  it('adds a page-change summary to MCP interactions only', async () => {
+    const listeners: Array<(tabId: number, info: chrome.tabs.TabChangeInfo) => void> = [];
+    let tabUrl = 'https://example.com/login';
+    (chrome.tabs as any).onCreated = { addListener: vi.fn(), removeListener: vi.fn() };
+    (chrome.tabs as any).onUpdated = {
+      addListener: vi.fn((listener) => listeners.push(listener)),
+      removeListener: vi.fn((listener) => listeners.splice(listeners.indexOf(listener), 1)),
+    };
+    mocks.tabsGet.mockImplementation(async () => ({
+      id: 10,
+      windowId: 55,
+      url: tabUrl,
+      title: tabUrl.endsWith('/home') ? 'Home' : 'Login',
+      status: 'complete',
+    }));
+    mocks.clickExecute.mockImplementation(async () => {
+      tabUrl = 'https://example.com/home';
+      for (const listener of [...listeners]) listener(10, { url: tabUrl });
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ success: true, navigationOccurred: false }) }],
+        isError: false,
+      };
+    });
+
+    const viaMcp = await handleCallTool({
+      name: TOOL_NAMES.BROWSER.CLICK,
+      args: { ref: 'ref_1' },
+      meta: { mcpSessionId: 'session-1', source: 'mcp' },
+    });
+    const payload = JSON.parse(String((viaMcp.content[0] as { text?: string }).text));
+    expect(payload).toMatchObject({
+      navigationOccurred: true,
+      pageChange: { navigated: true, url: 'https://example.com/home', title: 'Home' },
+    });
+    expect(listeners).toHaveLength(0);
+
+    tabUrl = 'https://example.com/login';
+    const internal = await handleCallTool({ name: TOOL_NAMES.BROWSER.CLICK, args: { tabId: 10 } });
+    expect(String((internal.content[0] as { text?: string }).text)).not.toContain('pageChange');
+  });
+
+  it('lets chrome_switch_tab find its tab by url instead of the session tab', async () => {
+    mocks.switchExecute.mockResolvedValue({
+      content: [
+        { type: 'text', text: JSON.stringify({ success: true, tabId: 200, windowId: 77 }) },
+      ],
+      isError: false,
+    });
+
+    await handleCallTool({
+      name: TOOL_NAMES.BROWSER.SWITCH_TAB,
+      args: { url: 'github.com' },
+      meta: { mcpSessionId: 'session-1' },
+    });
+
+    expect(mocks.switchExecute).toHaveBeenCalledWith({ url: 'github.com' });
+    expect(mocks.runInTabQueue).not.toHaveBeenCalled();
+    // Later calls in the session target the tab that was switched to.
+    expect(mocks.patchSessionContext).toHaveBeenCalledWith(
+      'session-1',
+      { tabId: 200, windowId: 77 },
+      undefined,
+    );
+  });
+
   it('does not persist session target updates when chrome_switch_tab fails', async () => {
     await handleCallTool({
       name: TOOL_NAMES.BROWSER.SWITCH_TAB,
@@ -666,7 +840,35 @@ describe('handleCallTool navigation routing', () => {
 
     expect(mocks.flowRunExecute).toHaveBeenCalledWith(
       expect.objectContaining({ flowId: 'flow-1' }),
-      { signal: controller.signal },
+      { signal: controller.signal, deadlineAt: expect.any(Number) },
     );
+  });
+
+  it('cleans up page-change observers when a tool call is aborted during execution', async () => {
+    const updatedListeners: Array<(...args: any[]) => void> = [];
+    (chrome.tabs as any).onCreated = { addListener: vi.fn(), removeListener: vi.fn() };
+    (chrome.tabs as any).onUpdated = {
+      addListener: vi.fn((l: any) => updatedListeners.push(l)),
+      removeListener: vi.fn((l: any) => {
+        const idx = updatedListeners.indexOf(l);
+        if (idx >= 0) updatedListeners.splice(idx, 1);
+      }),
+    };
+    const controller = new AbortController();
+    mocks.clickExecute.mockImplementationOnce(async () => {
+      controller.abort();
+      return { content: [{ type: 'text', text: '{"success":true}' }], isError: false };
+    });
+
+    await expect(
+      handleCallTool({
+        name: TOOL_NAMES.BROWSER.CLICK,
+        args: { ref: 'ref_1' },
+        meta: { mcpSessionId: 'session-1', source: 'mcp' },
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(updatedListeners).toHaveLength(0);
   });
 });

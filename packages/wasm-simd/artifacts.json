@@ -1,16 +1,25 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "toolchain": {
     "rust": "1.94.0",
     "wasmPack": "0.15.0",
     "wasmBindgen": "0.2.126"
   },
+  "buildPlatform": {
+    "os": "linux",
+    "arch": "x64"
+  },
   "artifacts": {
     "simd_math.js": "cc1a9aa14db7776b156bce49c5eef1d6c9ae05d67cb64615f42eb1cd15bb97eb",
-    "simd_math_bg.wasm": "00d71cb6fc7a735447d100c2cf8de6abedf4f914c2405fca6c66d1e6ba2b96c7"
+    "simd_math_bg.wasm": "48ae8d476baf109cc165f5ecd4aef4f01234bf7cf60d83ce9e28e136013d1475"
   },
   "interface": {
-    "moduleExports": ["SIMDMath", "default", "init", "initSync"],
+    "moduleExports": [
+      "SIMDMath",
+      "default",
+      "init",
+      "initSync"
+    ],
     "simdMathMethods": [
       "__destroy_into_raw",
       "batch_similarity",

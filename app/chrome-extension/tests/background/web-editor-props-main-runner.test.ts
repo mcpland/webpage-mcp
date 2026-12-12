@@ -108,6 +108,7 @@ describe('per-operation MAIN-world props runner', () => {
   it('is closure-free and contains no page-visible command transport', () => {
     const source = executePropsOperationInMain.toString();
     expect(source).not.toContain('web-editor-props:');
+    expect(source).not.toContain('JSON.stringify');
     expect(source).not.toMatch(
       /(?:addEventListener|CustomEvent|crypto\.subtle)/,
     );
@@ -150,6 +151,89 @@ describe('per-operation MAIN-world props runner', () => {
       },
     });
     expect(listenerSpy).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes shared props values from active circular references', () => {
+    const shared = { value: 1 };
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    attachReactProps({ first: shared, second: shared, circular });
+
+    const result = executePropsOperationInMain(request('read')) as any;
+    const entries = result.response.data.props.entries;
+    const first = entries.find((entry: any) => entry.key === 'first').value;
+    const second = entries.find((entry: any) => entry.key === 'second').value;
+    const cycle = entries.find((entry: any) => entry.key === 'circular').value;
+
+    expect(first).toEqual(second);
+    expect(first).toMatchObject({
+      kind: 'object',
+      entries: [{ key: 'value', value: { kind: 'number', value: 1 } }],
+    });
+    expect(cycle).toMatchObject({
+      kind: 'object',
+      entries: [{ key: 'self', value: { kind: 'circular' } }],
+    });
+  });
+
+  it('never exposes page-owned array or collection metadata', () => {
+    const toJSON = vi.fn(() => 1);
+    const oversizedMetadata = {
+      toJSON,
+      pad: 'A'.repeat(2_000_000),
+    };
+    const arrayLengthRead = vi.fn(() => oversizedMetadata);
+    const hostileArray = new Proxy([], {
+      get(target, key, receiver) {
+        if (key === 'length') return arrayLengthRead();
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const hostileMap = new Map([['answer', 42]]);
+    const hostileSet = new Set(['value']);
+    const mapSizeRead = vi.fn(() => oversizedMetadata);
+    const setSizeRead = vi.fn(() => oversizedMetadata);
+    Object.defineProperty(hostileMap, 'size', {
+      configurable: true,
+      enumerable: true,
+      get: mapSizeRead,
+    });
+    Object.defineProperty(hostileSet, 'size', {
+      configurable: true,
+      enumerable: true,
+      get: setSizeRead,
+    });
+    attachReactProps({ hostileArray, hostileMap, hostileSet });
+
+    const execution = executePropsOperationInMain(request('read')) as any;
+
+    expect(execution.response.success).toBe(true);
+    expect(execution.response.data.props.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'hostileArray',
+          value: {
+            kind: 'array',
+            length: 0,
+            truncated: false,
+            items: [],
+          },
+        }),
+        expect.objectContaining({
+          key: 'hostileMap',
+          value: expect.objectContaining({ kind: 'map', size: 1 }),
+        }),
+        expect.objectContaining({
+          key: 'hostileSet',
+          value: expect.objectContaining({ kind: 'set', size: 1 }),
+        }),
+      ]),
+    );
+    expect(arrayLengthRead).not.toHaveBeenCalled();
+    expect(mapSizeRead).not.toHaveBeenCalled();
+    expect(setSizeRead).not.toHaveBeenCalled();
+    expect(toJSON).not.toHaveBeenCalled();
+    expect(JSON.stringify(execution).length).toBeLessThan(256 * 1024);
   });
 
   it('keeps multi-byte strings within the bridge UTF-8 boundary', () => {
@@ -322,24 +406,45 @@ describe('per-operation MAIN-world props runner', () => {
     });
   });
 
-  it('shares a 12,000-element budget across selector candidates', () => {
+  it('uses the locator path before scanning a DOM larger than the selector budget', () => {
+    const target = document.createElement('button');
+    target.id = 'large-target';
+    document.body.append(target);
+    attachReactProps({ label: 'Found' }, target);
     const fragment = document.createDocumentFragment();
     for (let index = 0; index < 12_100; index += 1) {
       fragment.append(document.createElement('div'));
     }
-    const target = document.createElement('button');
-    target.id = 'late-target';
-    fragment.append(target);
     document.body.append(fragment);
     const matches = vi.spyOn(Element.prototype, 'matches');
 
-    const response = readProps({ selectors: ['#late-target', 'button'] });
+    const response = readProps({
+      selectors: ['[', '#large-target'],
+      fingerprint: 'button|id=large-target',
+      path: [0, 1, 0],
+    });
 
     expect(response).toMatchObject({
-      success: false,
-      error: 'Target element not found',
+      success: true,
+      data: { props: { entries: [expect.objectContaining({ key: 'label' })] } },
     });
-    expect(matches.mock.calls.length).toBeLessThanOrEqual(12_000);
+    expect(matches).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to bounded selector traversal when a locator path is stale', () => {
+    const stalePathTarget = document.createElement('aside');
+    const target = document.createElement('button');
+    target.id = 'moved-target';
+    document.body.append(stalePathTarget, target);
+    attachReactProps({ label: 'Found' }, target);
+
+    expect(
+      readProps({
+        selectors: ['#moved-target'],
+        fingerprint: 'button|id=moved-target',
+        path: [0, 1, 0],
+      }),
+    ).toMatchObject({ success: true });
   });
 
   it('rejects oversized and structurally expensive selectors before traversal', () => {
@@ -695,14 +800,12 @@ describe('per-operation MAIN-world props runner', () => {
     expect(result.response.data.meta.write).not.toHaveProperty('original');
   });
 
-  it('preserves mutation recovery state when the public envelope exceeds its cap', () => {
+  it('finalizes mutation recovery state without page JSON serialization hooks', () => {
     const { renderer } = attachReactProps({ count: 1 });
     const originalStringify = JSON.stringify;
+    const hostileStringify = vi.fn(() => 'x');
     renderer.overrideProps.mockImplementation(() => {
-      JSON.stringify = vi
-        .fn()
-        .mockImplementationOnce(() => 'x'.repeat(256 * 1024 + 1))
-        .mockImplementation(originalStringify) as typeof JSON.stringify;
+      JSON.stringify = hostileStringify as typeof JSON.stringify;
     });
 
     try {
@@ -717,8 +820,8 @@ describe('per-operation MAIN-world props runner', () => {
 
       expect(result).toMatchObject({
         response: {
-          success: false,
-          error: 'Props response exceeded the resource limit',
+          success: true,
+          data: { meta: { write: { method: 'overrideProps' } } },
         },
         stateDelta: {
           kind: 'write_original',
@@ -726,6 +829,7 @@ describe('per-operation MAIN-world props runner', () => {
           encodedValue: 1,
         },
       });
+      expect(hostileStringify).not.toHaveBeenCalled();
     } finally {
       JSON.stringify = originalStringify;
     }

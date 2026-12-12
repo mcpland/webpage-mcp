@@ -8,12 +8,14 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import {
-  resolveChromeExtensionPublicKey,
-  validateChromeExtensionPublicKey,
-} from "./extension-public-key.mjs";
 import { loadReviewedLegalFiles } from "./legal-notices.mjs";
 import { validateUnifiedReleaseVersion } from "./unified-release-version.mjs";
+import {
+  MCP_NPM_SHRINKWRAP_PATH,
+  parseMcpNpmShrinkwrap,
+  verifyMcpNpmShrinkwrap,
+} from "./mcp-npm-shrinkwrap.mjs";
+import { loadMcpBundleComponents } from "./mcp-bundle-components.mjs";
 
 const RELEASE_PACKAGES = [
   {
@@ -33,11 +35,13 @@ const MCP_PACKAGE_CONTRACT = {
   main: "dist/index.js",
   bin: {
     "webpage-mcp": "./dist/cli.js",
+    "webpage-mcp-server": "./dist/mcp/mcp-server-http.js",
     "webpage-mcp-stdio": "./dist/mcp/mcp-server-stdio.js",
   },
   files: [
     "dist",
     "LICENSE",
+    "npm-shrinkwrap.json",
     "THIRD_PARTY_NOTICES.md",
     "THIRD_PARTY_COMPONENTS.json",
     "!dist/node_path.txt",
@@ -63,6 +67,7 @@ const MCP_PACKED_FIELDS = [
   "repository",
   "preferGlobal",
   "dependencies",
+  "overrides",
 ];
 const MCP_RUNTIME_ENTRYPOINTS = [
   "package/dist/native-messaging-host.js",
@@ -137,6 +142,15 @@ function verifyMcpSourcePackageContract(pkg, description) {
     isRecord(pkg.dependencies) && Object.keys(pkg.dependencies).length > 0,
     `${description} must declare runtime dependencies`,
   );
+  for (const [name, version] of Object.entries(pkg.dependencies)) {
+    invariant(
+      typeof version === "string" &&
+        /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(
+          version,
+        ),
+      `${description} runtime dependency ${name} must use an exact version`,
+    );
+  }
 }
 
 function normalizeArchivePath(
@@ -210,10 +224,8 @@ function normalizeReleaseTag(tag) {
 export async function verifyReleaseMetadata({
   rootDir = process.cwd(),
   tag,
-  environment = process.env,
 } = {}) {
   const tagVersion = normalizeReleaseTag(tag);
-  const extensionPublicKey = resolveChromeExtensionPublicKey(environment);
   const packages = [];
 
   for (const releasePackage of RELEASE_PACKAGES) {
@@ -227,6 +239,13 @@ export async function verifyReleaseMetadata({
     );
     if (releasePackage.name === "webpage-mcp") {
       verifyMcpSourcePackageContract(pkg, releasePackage.path);
+      for (const [name, bundledVersion] of loadMcpBundleComponents(rootDir)) {
+        const runtimeVersion = pkg.dependencies[name];
+        invariant(
+          runtimeVersion === undefined || runtimeVersion === bundledVersion,
+          `${releasePackage.path} dual-distributed dependency ${name} must match bundled version ${bundledVersion}`,
+        );
+      }
     }
     const version = validateUnifiedReleaseVersion(
       pkg.version,
@@ -242,6 +261,7 @@ export async function verifyReleaseMetadata({
       `Release package versions must match: ${packages[0].path}=${expectedVersion}, ${pkg.path}=${pkg.version}`,
     );
   }
+  await verifyMcpNpmShrinkwrap({ rootDir });
   if (tagVersion !== undefined) {
     invariant(
       tagVersion === expectedVersion,
@@ -253,14 +273,12 @@ export async function verifyReleaseMetadata({
     version: expectedVersion,
     tagVersion,
     packages,
-    extensionPublicKey,
   };
 }
 
 export async function verifyNpmPublishRef({
   rootDir = process.cwd(),
   ref,
-  environment = process.env,
 } = {}) {
   const prefix = "refs/tags/";
   invariant(
@@ -271,7 +289,6 @@ export async function verifyNpmPublishRef({
   const metadata = await verifyReleaseMetadata({
     rootDir,
     tag,
-    environment,
   });
   const expectedRef = `${prefix}v${metadata.version}`;
   invariant(
@@ -730,7 +747,15 @@ function verifyStaticLocalCommonJsDependencies(entries, entryPath) {
   }
 }
 
-function verifyPackedMcpPackage({ packedPackage, sourcePackage, tarEntries }) {
+async function verifyPackedMcpPackage({
+  packedPackage,
+  sourcePackage,
+  sourceShrinkwrap,
+  bundleComponents,
+  tarEntries,
+}) {
+  const { findExternalBundledDependency } =
+    await import("./packed-javascript-policy.mjs");
   invariant(
     isRecord(packedPackage),
     "npm tarball package/package.json must contain an object",
@@ -750,6 +775,40 @@ function verifyPackedMcpPackage({ packedPackage, sourcePackage, tarEntries }) {
       typeof value === "string" && !value.startsWith("workspace:"),
       `npm runtime dependency ${name} must be publishable and may not use workspace:`,
     );
+  }
+  const packedShrinkwrap = readTarEntry(
+    tarEntries,
+    "package/npm-shrinkwrap.json",
+    "npm tarball npm-shrinkwrap.json",
+  );
+  invariant(
+    packedShrinkwrap.equals(sourceShrinkwrap),
+    "npm tarball npm-shrinkwrap.json does not match the reviewed repository source",
+  );
+  parseMcpNpmShrinkwrap(packedShrinkwrap, { sourcePackage: packedPackage });
+  const bundledOnlyNames = [];
+  for (const [name, bundledVersion] of bundleComponents) {
+    const runtimeVersion = packedPackage.dependencies[name];
+    invariant(
+      runtimeVersion === undefined || runtimeVersion === bundledVersion,
+      `npm tarball dual-distributed dependency ${name} must match bundled version ${bundledVersion}`,
+    );
+    if (runtimeVersion === undefined) bundledOnlyNames.push(name);
+  }
+  for (const entry of tarEntries.values()) {
+    if (
+      !entry.isDirectory &&
+      entry.name.startsWith("package/dist/") &&
+      entry.name.endsWith(".js")
+    ) {
+      invariant(
+        findExternalBundledDependency(
+          entry.bytes.toString("utf8"),
+          bundledOnlyNames,
+        ) === undefined,
+        `${entry.name} leaves a bundled-only dependency external`,
+      );
+    }
   }
   for (const entry of tarEntries.values()) {
     invariant(
@@ -1071,7 +1130,6 @@ export async function verifyReleaseArtifacts({
   extensionBuildDir,
   extensionVerificationMode = EXTENSION_VERIFICATION_BUILD_MATCH,
   tag,
-  environment = process.env,
 } = {}) {
   invariant(artifactsDir, "artifactsDir is required");
   invariant(
@@ -1079,7 +1137,7 @@ export async function verifyReleaseArtifacts({
       extensionVerificationMode === EXTENSION_VERIFICATION_ARCHIVE_ONLY,
     `extensionVerificationMode must be ${EXTENSION_VERIFICATION_BUILD_MATCH} or ${EXTENSION_VERIFICATION_ARCHIVE_ONLY}`,
   );
-  const metadata = await verifyReleaseMetadata({ rootDir, tag, environment });
+  const metadata = await verifyReleaseMetadata({ rootDir, tag });
   const mcpRelativePath = `mcp/webpage-mcp-${metadata.version}.tgz`;
   const extensionRelativePath = `extension/webpage-mcp-connector-${metadata.version}-chrome-extension.zip`;
   const expectedFiles = [
@@ -1122,13 +1180,18 @@ export async function verifyReleaseArtifacts({
     packedPackageVersion === metadata.version,
     `npm tarball version ${packedPackageVersion} does not match release version ${metadata.version}`,
   );
-  const sourcePackage = await readJson(
-    resolve(rootDir, "app/mcp-server/package.json"),
-    "app/mcp-server/package.json",
-  );
-  verifyPackedMcpPackage({
+  const [sourcePackage, sourceShrinkwrap] = await Promise.all([
+    readJson(
+      resolve(rootDir, "app/mcp-server/package.json"),
+      "app/mcp-server/package.json",
+    ),
+    readFile(resolve(rootDir, MCP_NPM_SHRINKWRAP_PATH)),
+  ]);
+  await verifyPackedMcpPackage({
     packedPackage,
     sourcePackage,
+    sourceShrinkwrap,
+    bundleComponents: loadMcpBundleComponents(rootDir),
     tarEntries,
   });
 
@@ -1145,16 +1208,6 @@ export async function verifyReleaseArtifacts({
     packedExtensionVersion === metadata.version,
     `Extension manifest version ${packedExtensionVersion} does not match release version ${metadata.version}`,
   );
-  const packedExtensionPublicKey =
-    extensionManifest.key === undefined
-      ? undefined
-      : validateChromeExtensionPublicKey(extensionManifest.key);
-  if (metadata.extensionPublicKey !== undefined) {
-    invariant(
-      packedExtensionPublicKey === metadata.extensionPublicKey,
-      "Extension manifest public key does not match CHROME_EXTENSION_PUBLIC_KEY",
-    );
-  }
   verifyExtensionManifest({ manifest: extensionManifest, zipEntries });
   const extensionBuildCompared =
     extensionVerificationMode === EXTENSION_VERIFICATION_BUILD_MATCH
