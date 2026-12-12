@@ -2266,7 +2266,7 @@ test("CI workflows use maintained runtimes and reviewed actions", async () => {
     "48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e", // actions/setup-node v6.4.0
     "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a", // actions/upload-artifact v7.0.1
     "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c", // actions/download-artifact v8.0.1
-    "fc06bc1257f339d1d5d8b3a19a8cae5388b55320", // pnpm/action-setup v5.0.0
+    "73e46992e05b19abd31f2f3c20e0e7370d762115", // pnpm/action-setup v6.1.1
     "48ad923757ca74d66703209fe939badbdf80f2f4", // browser-actions/setup-chrome v2.2.0
     "88b783939ccdbabad21b9a37510aed7fad5f2e60", // softprops/action-gh-release v3.0.5
   ]);
@@ -2298,16 +2298,73 @@ test("CI workflows use maintained runtimes and reviewed actions", async () => {
       rootPackage.packageManager,
     );
   assert.ok(packageManagerMatch);
-  const pnpmSetupSteps = workflows.flatMap((workflow) =>
-    allWorkflowSteps(workflow).filter((step) =>
-      String(step.uses ?? "").startsWith("pnpm/action-setup@"),
-    ),
+  let setupCount = 0;
+  for (const workflow of workflows) {
+    for (const job of Object.values(workflow.jobs)) {
+      const steps = workflowSteps(job);
+      for (const [index, step] of steps.entries()) {
+        if (!step.uses?.startsWith("pnpm/action-setup@")) continue;
+        setupCount++;
+        // Neither installation nor caching may run pnpm before this check.
+        assert.deepEqual(step.with, { run_install: false });
+        assert.deepEqual(steps[index + 1], {
+          name: "Verify pnpm integrity",
+          run: "node scripts/verify-pnpm-setup.mjs",
+        });
+      }
+    }
+  }
+  assert.equal(setupCount, 10, "verify pnpm in every job that installs it");
+});
+
+test("pnpm setup requires the selected release and its reviewed SHA-512", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "pnpm-setup-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const { packageManager } = JSON.parse(
+    await readFile(join(REPOSITORY_ROOT, "package.json"), "utf8"),
   );
-  assert.ok(pnpmSetupSteps.length > 0, "workflows must pin pnpm");
-  for (const step of pnpmSetupSteps) {
-    assert.ok(
-      !("version" in (step.with ?? {})),
-      "pnpm setup must use packageManager as its only version source",
-    );
+  const [version, hash] = packageManager
+    .slice("pnpm@".length)
+    .split("+sha512.");
+  const digest = Buffer.from(hash, "hex").toString("base64");
+  const lock = [
+    "importers:",
+    "  .:",
+    "    packageManagerDependencies:",
+    "      pnpm:",
+    `        specifier: ${version}`,
+    `        version: ${version}`,
+    "packages:",
+    `  pnpm@${version}:`,
+    `    resolution: {integrity: sha512-${digest}}`,
+    "snapshots:",
+    `  pnpm@${version}: {}`,
+    "",
+  ].join("\n");
+  async function verify(contents) {
+    if (contents !== undefined) {
+      await writeFile(join(home, "pnpm-lock.yaml"), contents);
+    }
+    return spawnSync(process.execPath, ["scripts/verify-pnpm-setup.mjs"], {
+      cwd: REPOSITORY_ROOT,
+      encoding: "utf8",
+      env: { ...process.env, PNPM_HOME: home },
+    });
+  }
+
+  assert.notEqual((await verify()).status, 0);
+  const valid = await verify(lock.replaceAll("\n", "\r\n"));
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const invalid of [
+    lock.replace(digest, Buffer.alloc(64).toString("base64")),
+    lock.replace(`version: ${version}`, "version: 0.0.1"),
+    lock.replace(`pnpm@${version}:`, "pnpm@0.0.1:"),
+    lock.replace(`pnpm@${version}:`, `'@pnpm/exe@${version}':`),
+    lock.replace("packages:", "other:"),
+    lock + lock,
+  ]) {
+    const result = await verify(invalid);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /pnpm setup/);
   }
 });
