@@ -329,7 +329,7 @@ export function adaptActionHandlerToNodeDefinition<T extends ExecutableActionTyp
 
   return {
     kind: handler.type,
-    schema: z.record(z.any()) as unknown as NodeDefinition<T, JsonObject>['schema'],
+    schema: z.record(z.string(), z.any()) as unknown as NodeDefinition<T, JsonObject>['schema'],
     execute: async (ctx: NodeExecutionContext, node): Promise<NodeExecutionResult> => {
       const beforeVars = ctx.vars;
 
@@ -340,6 +340,7 @@ export function adaptActionHandlerToNodeDefinition<T extends ExecutableActionTyp
       const v2Vars = deepClone(beforeVars) as unknown as Record<string, unknown>;
 
       const v2Ctx: ActionExecutionContext = {
+        signal: ctx.signal,
         vars: v2Vars as unknown as ActionExecutionContext['vars'],
         tabId: effectiveTabId,
         frameId: effectiveFrameId,

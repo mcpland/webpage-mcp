@@ -9,12 +9,40 @@ import {
   truncateInteractiveString,
   utf8ByteLengthBounded,
 } from './interactive-elements-limits';
+import { qualifyPageContentRefs, resolveRefTarget } from './target-resolution';
 
 const READ_PAGE_LIMITS = {
   refIdBytes: 128,
   pageContentBytes: 384 * 1024,
   refMapCount: 256,
+  frames: 32,
 } as const;
+
+interface ReadPageFrameInfo {
+  frameId: number;
+  parentFrameId: number;
+  url: string | null;
+}
+
+/** Other frames of the tab, so callers can read an iframe explicitly. */
+async function listOtherFrames(
+  tabId: number,
+  targetFrameId: number,
+): Promise<ReadPageFrameInfo[]> {
+  try {
+    const frames = (await chrome.webNavigation.getAllFrames({ tabId })) || [];
+    return frames
+      .filter((frame) => frame.frameId !== targetFrameId)
+      .slice(0, READ_PAGE_LIMITS.frames)
+      .map((frame) => ({
+        frameId: frame.frameId,
+        parentFrameId: frame.parentFrameId,
+        url: /^https?:\/\//i.test(frame.url || '') ? frame.url : null,
+      }));
+  } catch {
+    return [];
+  }
+}
 
 function finiteNonNegative(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
@@ -28,8 +56,10 @@ interface ReadPageStats {
 
 interface ReadPageParams {
   filter?: 'interactive'; // when omitted, return all visible elements
+  scope?: 'viewport' | 'page'; // 'page' also returns elements outside the viewport
   depth?: number; // maximum DOM depth to traverse (0 = root only)
   refId?: string; // focus on subtree rooted at this refId
+  frameId?: number; // read this frame instead of the top frame
   tabId?: number; // target existing tab id
   windowId?: number; // when no tabId, pick active tab from this window
   background?: boolean; // when true, do not activate tab or focus window
@@ -57,6 +87,12 @@ class ReadPageTool extends BaseBrowserToolExecutor {
         `${ERROR_MESSAGES.INVALID_PARAMETERS}: filter must be "interactive" when provided`,
       );
     }
+    const scope = args?.scope ?? 'viewport';
+    if (scope !== 'viewport' && scope !== 'page') {
+      return createErrorResponse(
+        `${ERROR_MESSAGES.INVALID_PARAMETERS}: scope must be "viewport" or "page"`,
+      );
+    }
 
     // Validate refId parameter
     const focusRefId = typeof refId === 'string' ? refId.trim() : '';
@@ -73,6 +109,31 @@ class ReadPageTool extends BaseBrowserToolExecutor {
       return createErrorResponse(
         `${ERROR_MESSAGES.INVALID_PARAMETERS}: refId exceeds the ${READ_PAGE_LIMITS.refIdBytes}-byte UTF-8 limit`,
       );
+    }
+
+    // Resolve the frame to read: an explicit frameId or the frame encoded in a
+    // frame-qualified refId ("f<frameId>:ref_<n>"). Defaults to the top frame.
+    const explicitFrameId = args?.frameId;
+    if (
+      explicitFrameId !== undefined &&
+      (!Number.isSafeInteger(explicitFrameId) || explicitFrameId < 0)
+    ) {
+      return createErrorResponse(
+        `${ERROR_MESSAGES.INVALID_PARAMETERS}: frameId must be a non-negative integer`,
+      );
+    }
+    let focusRef = '';
+    let targetFrameId = explicitFrameId ?? 0;
+    if (focusRefId) {
+      try {
+        const resolvedRef = resolveRefTarget(focusRefId, explicitFrameId);
+        focusRef = resolvedRef?.ref || '';
+        targetFrameId = resolvedRef?.frameId ?? targetFrameId;
+      } catch (error) {
+        return createErrorResponse(
+          `${ERROR_MESSAGES.INVALID_PARAMETERS}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     // Validate depth parameter
@@ -92,9 +153,9 @@ class ReadPageTool extends BaseBrowserToolExecutor {
     try {
       // Tip text returned to callers to guide next action
       const standardTips =
-        "If the specific element you need is missing from the returned data, use the 'screenshot' tool to capture the current viewport and confirm the element's on-screen coordinates. Also note: 'markedElements' are user-marked elements and have the highest priority when choosing targets.";
+        'Missing an element? Retry with scope="page", or take a screenshot and act by coordinates. markedElements are user-marked targets and take priority.';
 
-      const explicit = await this.tryGetTab(args?.tabId);
+      const explicit = await this.getRequestedTab(args?.tabId);
       let tab =
         explicit || (await this.getActiveTabOrThrowInWindow(args?.windowId));
       if (!tab.id)
@@ -120,28 +181,30 @@ class ReadPageTool extends BaseBrowserToolExecutor {
       const currentUrl = String(tab.url || '');
       const userMarkers = currentUrl ? await listMarkersForUrl(currentUrl) : [];
 
-      // Inject helper in ISOLATED world to enable chrome.runtime messaging
-      // Inject into all frames to support same-origin iframe operations
-      await this.injectContentScript(
-        targetTabId,
-        ['inject-scripts/accessibility-tree-helper.js'],
-        false,
-        'ISOLATED',
-        true,
-      );
+      // Only the target frame builds a tree. Broadcasting to every frame made
+      // whichever frame answered first (usually a small iframe) win, and its
+      // frame-local refs then collided with the top frame's refs.
+      await this.injectAccessibilityHelper(targetTabId, targetFrameId);
 
       // Ask content script to generate accessibility tree
-      const resp = await this.sendMessageToTab(targetTabId, {
-        action: TOOL_MESSAGE_TYPES.GENERATE_ACCESSIBILITY_TREE,
-        filter: filter || null,
-        depth: requestedDepth,
-        refId: focusRefId || undefined,
-      });
+      const resp = await this.sendMessageToTab(
+        targetTabId,
+        {
+          action: TOOL_MESSAGE_TYPES.GENERATE_ACCESSIBILITY_TREE,
+          filter: filter || null,
+          depth: requestedDepth,
+          refId: focusRef || undefined,
+          scope,
+        },
+        targetFrameId,
+      );
 
       // Evaluate tree result and decide whether to fallback
       const treeOk = resp && resp.success === true;
-      const rawPageContent: string =
-        resp && typeof resp.pageContent === 'string' ? resp.pageContent : '';
+      const rawPageContent: string = qualifyPageContentRefs(
+        resp && typeof resp.pageContent === 'string' ? resp.pageContent : '',
+        targetFrameId,
+      );
       const pageContent = truncateInteractiveString(
         rawPageContent,
         READ_PAGE_LIMITS.pageContentBytes,
@@ -211,6 +274,7 @@ class ReadPageTool extends BaseBrowserToolExecutor {
       const basePayload: Record<string, any> = {
         success: true,
         filter: filter || 'all',
+        scope,
         pageContent,
         truncated: treeTruncated,
         tips: standardTips,
@@ -233,6 +297,11 @@ class ReadPageTool extends BaseBrowserToolExecutor {
         fallbackSource: null,
         reason: null,
       };
+      // Iframe contents are not inlined. Report the other frames so a caller
+      // can read one explicitly; its refs come back frame-qualified.
+      if (targetFrameId !== 0) basePayload.frameId = targetFrameId;
+      const otherFrames = await listOtherFrames(targetTabId, targetFrameId);
+      if (otherFrames.length > 0) basePayload.frames = otherFrames;
 
       // Normal path: return tree
       if (treeOk && !isSparse) {
@@ -258,13 +327,22 @@ class ReadPageTool extends BaseBrowserToolExecutor {
 
       // Fallback path: try get_interactive_elements once
       try {
-        await this.injectContentScript(targetTabId, [
-          'inject-scripts/interactive-elements-helper.js',
-        ]);
-        const fallback = await this.sendMessageToTab(targetTabId, {
-          action: TOOL_MESSAGE_TYPES.GET_INTERACTIVE_ELEMENTS,
-          includeCoordinates: true,
-        });
+        await this.injectContentScript(
+          targetTabId,
+          ['inject-scripts/interactive-elements-helper.js'],
+          false,
+          'ISOLATED',
+          false,
+          [targetFrameId],
+        );
+        const fallback = await this.sendMessageToTab(
+          targetTabId,
+          {
+            action: TOOL_MESSAGE_TYPES.GET_INTERACTIVE_ELEMENTS,
+            includeCoordinates: true,
+          },
+          targetFrameId,
+        );
 
         if (fallback && fallback.success && Array.isArray(fallback.elements)) {
           const boundedFallback = boundInteractiveElements(fallback.elements, 150);
@@ -307,12 +385,18 @@ class ReadPageTool extends BaseBrowserToolExecutor {
         console.warn('read_page fallback failed:', fallbackErr);
       }
 
-      // If we reach here, both tree (usable) and fallback failed
+      // A small page legitimately produces a small tree. The fallback can only
+      // add detail, so its failure must not turn a valid tree into an error.
+      if (treeOk) {
+        basePayload.reason = 'sparse_tree';
+        return {
+          content: [{ type: 'text', text: JSON.stringify(basePayload) }],
+          isError: false,
+        };
+      }
+
       return createErrorResponse(
-        treeOk
-          ? 'Accessibility tree is too sparse and fallback failed'
-          : resp?.error ||
-              'Failed to generate accessibility tree and fallback failed',
+        resp?.error || 'Failed to generate accessibility tree and fallback failed',
       );
     } catch (error) {
       console.error('Error in read page tool:', error);

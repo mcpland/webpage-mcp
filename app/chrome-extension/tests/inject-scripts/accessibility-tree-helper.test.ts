@@ -78,6 +78,89 @@ describe('accessibility-tree-helper resource boundaries', () => {
     vi.restoreAllMocks();
   });
 
+  it('includes and marks off-screen elements only for scope "page"', () => {
+    document.body.innerHTML =
+      '<button id="top">Top</button><button id="far" data-far="1">Far below</button>';
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const top = this.getAttribute('data-far') ? 5000 : 0;
+      return {
+        x: 0,
+        y: top,
+        width: 20,
+        height: 10,
+        top,
+        right: 20,
+        bottom: top + 10,
+        left: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    });
+    const generate = loadHelper() as unknown as (
+      filter: 'interactive' | null,
+      options?: { scope?: 'viewport' | 'page' },
+    ) => AccessibilityTreeResult;
+
+    const viewport = generate('interactive').pageContent;
+    const page = generate('interactive', { scope: 'page' }).pageContent;
+
+    expect(viewport).toContain('"Top"');
+    expect(viewport).not.toMatch(/button "Far below"/);
+    expect(page).toMatch(/button "Far below" \[ref=ref_\d+\] \(x=\d+,y=\d+\) offscreen id="far"/);
+    expect(page).not.toMatch(/"Top"[^\n]*offscreen/);
+  });
+
+  it('keeps script source out of labels and gives the page root no aggregated label', () => {
+    document.body.innerHTML =
+      '<div class="card">Quarterly report<script>var secretToken = "abc";</script></div><button>Go</button>';
+
+    const tree = loadHelper()(null).pageContent;
+
+    expect(tree).not.toContain('secretToken');
+    expect(tree.split('\n')[0]).toMatch(/^- generic \[ref=ref_\d+\] \(x=/);
+    expect(tree).toContain('generic "Quarterly report"');
+  });
+
+  it('keeps lowercase SVG style text out of labels', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    style.append(document.createTextNode('.hidden-css { fill: red; }'));
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    title.append(document.createTextNode('Chart label'));
+    svg.append(style, title);
+    const button = document.createElement('button');
+    button.append(svg);
+    document.body.append(button);
+
+    const tree = loadHelper()(null).pageContent;
+
+    expect(tree).toContain('Chart label');
+    expect(tree).not.toContain('hidden-css');
+  });
+
+  it('collapses wrapper chains that repeat the same text', () => {
+    document.body.innerHTML =
+      '<div class="a"><div class="b"><div class="c"><span>Quarterly revenue report</span></div></div></div>' +
+      '<ul><li><div><span>Item one</span></div></li></ul>';
+
+    const lines = loadHelper()(null).pageContent.split('\n');
+
+    expect(lines.filter((line) => line.includes('"Quarterly revenue report"'))).toHaveLength(1);
+    // list/listitem are meaningful roles; only the generic wrappers inside are dropped.
+    expect(lines.filter((line) => line.includes('generic "Item one"'))).toHaveLength(0);
+    expect(lines.some((line) => line.includes('listitem "Item one"'))).toBe(true);
+  });
+
+  it('drops nameless generic containers but keeps nameless interactive ones', () => {
+    document.body.innerHTML =
+      '<div class="navbar"><div class="menu-wrapper"><div tabindex="0" class="icon"></div></div></div>';
+
+    const lines = loadHelper()(null).pageContent.split('\n');
+
+    // Root line plus the focusable icon; the two empty wrappers are gone.
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/^ {2}- generic \[ref=ref_\d+\] \(x=\d+,y=\d+\)$/);
+  });
+
   it('counts excluded nodes against the traversal budget', () => {
     const fragment = document.createDocumentFragment();
     for (let index = 0; index < 12_100; index += 1) {
