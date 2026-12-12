@@ -536,6 +536,8 @@ describe('per-operation MAIN-world props runner', () => {
     const target = document.createElement('button');
     document.body.append(target);
     attachReactProps(props, target);
+    // Exercise the key limit independently of the separate deadline test.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     const objectKeys = vi.spyOn(Object, 'keys');
 
     const response = readProps({
