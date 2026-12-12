@@ -11,7 +11,7 @@
   },
   "artifacts": {
     "simd_math.js": "cc1a9aa14db7776b156bce49c5eef1d6c9ae05d67cb64615f42eb1cd15bb97eb",
-    "simd_math_bg.wasm": "48ae8d476baf109cc165f5ecd4aef4f01234bf7cf60d83ce9e28e136013d1475"
+    "simd_math_bg.wasm": "bc6811acdd7e2e95344a099e849ed8ad9c8d3ef278baa1c99da3497c3e162c3e"
   },
   "interface": {
     "moduleExports": [
